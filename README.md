@@ -1,0 +1,1 @@
+# zenkoku-shichifukujin-meguri
