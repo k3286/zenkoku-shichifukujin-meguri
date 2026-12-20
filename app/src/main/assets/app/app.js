@@ -1,6 +1,9 @@
 'use strict';
-const APP_VERSION = '1.6';
-const APP_VERSION_CODE = 7;
+const APP_VERSION = '1.7';
+const APP_VERSION_CODE = 8;
+// フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
+const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
+const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=jp.k3286.shichifukujinmeguri';
 const LS_VISITS = 'shichifukujin-visits-v1';
 const LS_GUIDE = 'shichifukujin-guide-seen-v1';
 const LS_BADGES = 'shichifukujin-badges-v1';
@@ -407,7 +410,7 @@ function init() {
     box.hidden = !box.hidden;
   });
   $('#linkFeedback').addEventListener('click', () =>
-    openExternal('https://k3286.github.io/'));
+    openExternal(FEEDBACK_URL));
   $('#versionLine').textContent = 'バージョン ' + APP_VERSION;
   backfillBadges();
   renderMap();
@@ -457,7 +460,7 @@ function showUpdateBanner(info) {
   btn.textContent = 'Playで更新';
   btn.addEventListener('click', () => {
     if (window.AndroidUpdate && AndroidUpdate.openStorePage) AndroidUpdate.openStorePage();
-    else openExternal('https://play.google.com/store/apps/details?id=jp.k3286.shichifukujinmeguri');
+    else openExternal(PLAY_STORE_URL);
   });
   const close = document.createElement('button');
   close.type = 'button';
@@ -489,6 +492,6 @@ window.__shichifukujin = {
     start: startStation,
     tab: curTab,
     banner: AD_TABS.includes(curTab),
-    version: APP_VERSION, versionCode: APP_VERSION_CODE,
+    version: APP_VERSION, versionCode: APP_VERSION_CODE, feedbackUrl: FEEDBACK_URL,
   }),
 };
