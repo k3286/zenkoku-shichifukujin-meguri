@@ -11,6 +11,7 @@ import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 
 /**
@@ -20,11 +21,13 @@ import android.widget.Toast
  * 本体は assets/app/ 以下の HTML/CSS/JS で実装し、
  * 地図リンクなどの外部リンクだけをブリッジで Android 側へ委ねます。
  * 訪問記録は WebView の localStorage に保存されます。
- * 広告は初版では入れていません。
+ * バナー広告（AdMob）は「バッジ」と「設定」の下部にだけ出し、
+ * 地図・順路（コース）と七福神紹介の画面には出しません（表示可否は JS 側が通知）。
  */
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    private var bannerAd: BannerAd? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,7 +83,32 @@ class MainActivity : Activity() {
             useWideViewPort = true
         }
         webView.addJavascriptInterface(LinkBridge(this), "AndroidLink")
+        // バナー広告（表示切り替えは JS の AndroidAd ブリッジ経由）
+        val ad = BannerAd(this, findViewById<FrameLayout>(R.id.adContainer), BANNER_UNIT_ID)
+        bannerAd = ad
+        webView.addJavascriptInterface(ad.bridge(), "AndroidAd")
         webView.loadUrl("file:///android_asset/app/index.html")
+    }
+
+    override fun onPause() {
+        bannerAd?.pause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        bannerAd?.resume()
+    }
+
+    override fun onDestroy() {
+        bannerAd?.destroy()
+        bannerAd = null
+        super.onDestroy()
+    }
+
+    companion object {
+        // AdMob バナー広告ユニット
+        private const val BANNER_UNIT_ID = "ca-app-pub-9693378212132122/6050239615"
     }
 
     @Deprecated("Deprecated in Java")

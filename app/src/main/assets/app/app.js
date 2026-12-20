@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '1.4';
-const APP_VERSION_CODE = 4;
+const APP_VERSION = '1.5';
+const APP_VERSION_CODE = 6;
 const LS_VISITS = 'shichifukujin-visits-v1';
 const LS_GUIDE = 'shichifukujin-guide-seen-v1';
 const LS_BADGES = 'shichifukujin-badges-v1';
@@ -362,7 +362,20 @@ function renderGods() {
 }
 
 // ---- タブ・設定・案内 ----
+/* バナー広告は「バッジ」と「設定」の下だけに出し、地図・順路（コース）と
+   七福神紹介の画面では隠す（ネイティブ側 AndroidAd へ通知）。
+   ブラウザ確認時などブリッジが無い環境では何もしない。 */
+const AD_TABS = ['badges', 'settings'];
+let curTab = 'courses';
+function updateBannerVisibility() {
+  if (window.AndroidAd) {
+    try { window.AndroidAd.setBannerVisible(AD_TABS.includes(curTab)); }
+    catch (e) { /* 広告の失敗で本体を止めない */ }
+  }
+}
 function switchTab(tab) {
+  curTab = tab;
+  updateBannerVisibility();
   for (const b of document.querySelectorAll('#tabs button'))
     b.classList.toggle('active', b.dataset.tab === tab);
   for (const s of document.querySelectorAll('.tab'))
@@ -401,6 +414,7 @@ function init() {
   renderCourseList();
   renderBadges();
   renderGods();
+  updateBannerVisibility();
   if (!localStorage.getItem(LS_GUIDE)) showGuide();
 }
 document.addEventListener('DOMContentLoaded', init);
@@ -416,5 +430,7 @@ window.__shichifukujin = {
     route: routeMode,
     badges: badgeCount(),
     start: startStation,
+    tab: curTab,
+    banner: AD_TABS.includes(curTab),
   }),
 };

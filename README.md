@@ -3,11 +3,11 @@
 全国の七福神巡りコースを日本地図から探し、札所を回った記録を残せるアプリ。
 
 - パッケージ名: `jp.k3286.shichifukujinmeguri`
-- 現在のバージョン: 1.4（versionCode 5）
-- 構成: 単一Activity + WebView（既存アプリと同じ方式）。外部ライブラリなし
+- 現在のバージョン: 1.5（versionCode 6）
+- 構成: 単一Activity + WebView（既存アプリと同じ方式）。広告用に AdMob 依存AAR/JARを手動組み込み（`tools/prepare_ads.py` でマニフェスト統合）
 - 日本地図はWikimedia Commons「Japan prefectures.svg」（Andreasl01作、CC0）を加工して埋め込み、出典をアプリ内に明記。都道府県タップで絞り込み、コースのある県にピン表示
 - 札所の地図リンクはGoogleマップ検索を外部アプリ/ブラウザで開く
-- 広告: 初版ではなし
+- 広告: Google AdMob のバナー広告を「バッジ」と「設定」の画面の下部に表示（コースや七福神紹介の画面には表示しません）。デバッグビルドではテスト広告ユニットを使用
 
 ## できること
 
@@ -31,14 +31,15 @@ Gradleは使わず手動ビルド（`~/TOOLS.md` 参照）。
 ./build.sh
 ```
 
-`shichifukujin-meguri-v5.apk`（デバッグ署名）と、Play提出用の
-`shichifukujin-meguri-v5.aab`（upload鍵署名）ができます。
+`shichifukujin-meguri-v6.apk`（デバッグ署名）と、Play提出用の
+`shichifukujin-meguri-v6.aab`（upload鍵署名）ができます。
 配布はPlayトラック（内部テスト等）経由が原則で、ファイルサーバーへは上げません。
 
 ## テスト
 
 ```sh
 cd ~/workspace/.render-tools && node shichifukujin/test_shichifukujin.mjs
+node shichifukujin/test_shichifukujin_ads.mjs  # 広告配置テスト
 ```
 
 スマホ幅360pxとタブレット幅820pxの両方で確認します。
