@@ -31,8 +31,9 @@ Gradleは使わず手動ビルド（`~/TOOLS.md` 参照）。
 ./build.sh
 ```
 
-`shichifukujin-meguri-v5.apk` ができます（デバッグ署名）。
-APKの配布はPlayトラック経由が原則で、ファイルサーバーへは上げません。
+`shichifukujin-meguri-v5.apk`（デバッグ署名）と、Play提出用の
+`shichifukujin-meguri-v5.aab`（upload鍵署名）ができます。
+配布はPlayトラック（内部テスト等）経由が原則で、ファイルサーバーへは上げません。
 
 ## テスト
 
