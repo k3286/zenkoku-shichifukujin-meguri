@@ -3,11 +3,12 @@
 全国の七福神巡りコースを日本地図から探し、札所を回った記録を残せるアプリ。
 
 - パッケージ名: `jp.k3286.shichifukujinmeguri`
-- 現在のバージョン: 1.5（versionCode 6）
+- 現在のバージョン: 1.6（versionCode 7）
 - 構成: 単一Activity + WebView（既存アプリと同じ方式）。広告用に AdMob 依存AAR/JARを手動組み込み（`tools/prepare_ads.py` でマニフェスト統合）
 - 日本地図はWikimedia Commons「Japan prefectures.svg」（Andreasl01作、CC0）を加工して埋め込み、出典をアプリ内に明記。都道府県タップで絞り込み、コースのある県にピン表示
 - 札所の地図リンクはGoogleマップ検索を外部アプリ/ブラウザで開く
 - 広告: Google AdMob のバナー広告を「バッジ」と「設定」の画面の下部に表示（コースや七福神紹介の画面には表示しません）。デバッグビルドではテスト広告ユニットを使用
+- 更新のお知らせ: 起動時に GitHub Pages の `docs/version.json`（https://k3286.github.io/zenkoku-shichifukujin-meguri/version.json）を確認し、新しい版があれば画面上部にバナーを表示（「Playで更新」でPlayページ、×でその版は再表示しない。個人情報は送らない。取得できないときは何も出ない）
 
 ## できること
 
@@ -22,6 +23,7 @@
 - 制覇バッジ: 札所を全部回るとコース名入りバッジを獲得（お祝い表示、一度獲得したらチェックを外しても保持）。「バッジ」タブでコレクション表示（獲得済みカラー／未獲得グレー、獲得数表示）。コース一覧と日本地図にも制覇印。地図の県は制覇状況で色が段階変化（未制覇=薄赤、一部制覇=制覇割合に応じて濃いオレンジ、県内全制覇=金色＋🏅、凡例表示あり）。県選択でその県の制覇数が分かる
 - 七福神7柱の紹介
 - 初回案内、使い方、フィードバック
+- 起動時の更新お知らせ（新しい版があるときだけ表示）
 
 ## ビルド
 
@@ -31,8 +33,8 @@ Gradleは使わず手動ビルド（`~/TOOLS.md` 参照）。
 ./build.sh
 ```
 
-`shichifukujin-meguri-v6.apk`（デバッグ署名）と、Play提出用の
-`shichifukujin-meguri-v6.aab`（upload鍵署名）ができます。
+`shichifukujin-meguri-v7.apk`（デバッグ署名）と、Play提出用の
+`shichifukujin-meguri-v7.aab`（upload鍵署名）ができます。
 配布はPlayトラック（内部テスト等）経由が原則で、ファイルサーバーへは上げません。
 
 ## テスト
@@ -40,6 +42,13 @@ Gradleは使わず手動ビルド（`~/TOOLS.md` 参照）。
 ```sh
 cd ~/workspace/.render-tools && node shichifukujin/test_shichifukujin.mjs
 node shichifukujin/test_shichifukujin_ads.mjs  # 広告配置テスト
+node shichifukujin/test_shichifukujin_update.mjs  # 更新のお知らせテスト
 ```
 
 スマホ幅360pxとタブレット幅820pxの両方で確認します。
+
+## version.json の運用（更新のお知らせ）
+
+- `docs/version.json` は現在 Play で公開されている版を書きます（いまは内部テスト版 1.5 / versionCode 6）。
+- 新版は Play の審査が通って公開されてから、`docs/version.json` をその版に上げます。先に上げると、まだ無い版の「更新あり」が出てしまいます。
+- GitHub Pages は main ブランチの `/docs` を公開元にします。

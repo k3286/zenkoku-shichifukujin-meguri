@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '1.5';
-const APP_VERSION_CODE = 6;
+const APP_VERSION = '1.6';
+const APP_VERSION_CODE = 7;
 const LS_VISITS = 'shichifukujin-visits-v1';
 const LS_GUIDE = 'shichifukujin-guide-seen-v1';
 const LS_BADGES = 'shichifukujin-badges-v1';
@@ -419,6 +419,63 @@ function init() {
 }
 document.addEventListener('DOMContentLoaded', init);
 
+
+/* ---------- 更新のお知らせ ----------
+   公開中のバージョン情報ファイル（GitHub Pages の docs/version.json）を取得し、
+   自分より新しい版があればバナーを出す。取得はこの確認だけに使い、
+   個人情報は送らない。取得できないとき（オフライン等）は静かに何もしない。
+   version.json は Play で公開されてから上げる運用（先に上げない）。 */
+const UPDATE_INFO_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/version.json';
+const UPDATE_DISMISS_KEY = 'zenkoku-shichifukujin-meguri-update-dismissed';
+
+function checkForUpdate() {
+  if (!window.fetch) return Promise.resolve();
+  return fetch(UPDATE_INFO_URL + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.json())
+    .then(info => {
+      if (!info || typeof info.versionCode !== 'number') return;
+      if (info.versionCode <= APP_VERSION_CODE) return;
+      let dismissed = 0;
+      try { dismissed = parseInt(localStorage.getItem(UPDATE_DISMISS_KEY) || '0', 10) || 0; } catch (e) { /* ignore */ }
+      if (dismissed >= info.versionCode) return;
+      showUpdateBanner(info);
+    })
+    .catch(() => { /* 取得できないときは何もしない（通常どおり起動する） */ });
+}
+
+function showUpdateBanner(info) {
+  if (document.getElementById('updateBanner')) return;
+  const bar = document.createElement('div');
+  bar.id = 'updateBanner';
+  bar.className = 'update-banner';
+  const msg = document.createElement('span');
+  msg.className = 'update-banner-msg';
+  msg.textContent = '新しいバージョン ' + (info.versionName || '') + ' があります。更新しますか？';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'update-banner-btn';
+  btn.textContent = 'Playで更新';
+  btn.addEventListener('click', () => {
+    if (window.AndroidUpdate && AndroidUpdate.openStorePage) AndroidUpdate.openStorePage();
+    else openExternal('https://play.google.com/store/apps/details?id=jp.k3286.shichifukujinmeguri');
+  });
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'update-banner-close';
+  close.setAttribute('aria-label', '閉じる');
+  close.textContent = '×';
+  close.addEventListener('click', () => {
+    try { localStorage.setItem(UPDATE_DISMISS_KEY, String(info.versionCode)); } catch (e) { /* ignore */ }
+    bar.remove();
+  });
+  bar.appendChild(msg);
+  bar.appendChild(btn);
+  bar.appendChild(close);
+  if (document.body) document.body.insertBefore(bar, document.body.firstChild);
+}
+window.__update = { checkForUpdate, showUpdateBanner, UPDATE_INFO_URL, UPDATE_DISMISS_KEY };
+window.addEventListener('load', () => { setTimeout(checkForUpdate, 1500); });
+
 // レンダーテスト用
 window.__shichifukujin = {
   state: () => ({
@@ -432,5 +489,6 @@ window.__shichifukujin = {
     start: startStation,
     tab: curTab,
     banner: AD_TABS.includes(curTab),
+    version: APP_VERSION, versionCode: APP_VERSION_CODE,
   }),
 };
