@@ -1,0 +1,109 @@
+package jp.k3286.shichifukujinmeguri
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.webkit.JavascriptInterface
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+
+/**
+ * 全国七福神めぐり
+ *
+ * 単一 Activity + WebView の構成です（既存アプリと同じ方式）。
+ * 本体は assets/app/ 以下の HTML/CSS/JS で実装し、
+ * 地図リンクなどの外部リンクだけをブリッジで Android 側へ委ねます。
+ * 訪問記録は WebView の localStorage に保存されます。
+ * 広告は初版では入れていません。
+ */
+class MainActivity : Activity() {
+
+    private lateinit var webView: WebView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        webView = findViewById(R.id.webView)
+        // targetSdk 35 以降のエッジツーエッジ対策：システムバーと
+        // キーボード（IME）のインセットをルートビューのパディングにする。
+        val rootView = webView.parent as? View
+        if (rootView != null) {
+            rootView.setOnApplyWindowInsetsListener { v, insets ->
+                val bars = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars()
+                )
+                val ime = insets.getInsets(android.view.WindowInsets.Type.ime())
+                v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+                insets
+            }
+            rootView.requestApplyInsets()
+        }
+        webView.webViewClient = WebViewClient()
+        // JavaScript の confirm()/alert() を Android のダイアログで表示する。
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onJsConfirm(
+                view: WebView?, url: String?, message: String?, result: JsResult?
+            ): Boolean {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton("OK") { _, _ -> result?.confirm() }
+                    .setNegativeButton("キャンセル") { _, _ -> result?.cancel() }
+                    .setOnCancelListener { result?.cancel() }
+                    .show()
+                return true
+            }
+
+            override fun onJsAlert(
+                view: WebView?, url: String?, message: String?, result: JsResult?
+            ): Boolean {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton("OK") { _, _ -> result?.confirm() }
+                    .setOnCancelListener { result?.confirm() }
+                    .show()
+                return true
+            }
+        }
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true // localStorage による訪問記録の保存
+            builtInZoomControls = true
+            displayZoomControls = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+        }
+        webView.addJavascriptInterface(LinkBridge(this), "AndroidLink")
+        webView.loadUrl("file:///android_asset/app/index.html")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+    }
+
+    /**
+     * JavaScript 側の window.AndroidLink.open(url) から呼ばれ、
+     * 地図リンクなどの外部リンクを標準のアプリ/ブラウザで開くブリッジ。
+     */
+    class LinkBridge(private val activity: MainActivity) {
+        @JavascriptInterface
+        fun open(url: String) {
+            activity.runOnUiThread {
+                try {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        activity, "リンクを開けませんでした", Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+}
