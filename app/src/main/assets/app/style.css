@@ -63,7 +63,8 @@ button.primary { background:#b45309; color:#fff; }
 }
 
 
-#japanMap { width:100%; max-width:440px; display:block; margin:0 auto; background:#e0f2fe; border-radius:16px; }
+#japanMap { width:100%; max-width:440px; display:block; margin:0 auto; background:#e0f2fe; border-radius:16px; touch-action:none; cursor:grab; }
+#japanMap:active { cursor:grabbing; }
 #japanMap .land path { fill:#fef3c7; stroke:#92400e; stroke-width:5; }
 #japanMap .land path#borders { fill:none; stroke:#b45309; stroke-width:4; }
 #japanMap .pref-borders path { fill:none; stroke:#b45309; stroke-width:4; pointer-events:none; }
@@ -85,9 +86,9 @@ button.primary { background:#b45309; color:#fff; }
 #routeBox { background:#fff7ed; color:#431407; border-radius:12px; padding:12px; margin-bottom:10px; }
 .route-label { font-weight:700; font-size:14px; display:block; margin-bottom:6px; }
 #startSelect { width:100%; padding:11px; font-size:16px; border:1px solid #d6c7b2; border-radius:10px; background:#fff; }
-#routeBtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-#routeBtns button { flex:1; min-width:96px; padding:11px 8px; font-size:14px; font-weight:700; border:2px solid #b45309; border-radius:10px; background:#fff; color:#7c2d12; cursor:pointer; }
-#routeBtns button.active { background:#b45309; color:#fff; }
+#routeBtns, #travelBtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+#routeBtns button, #travelBtns button { flex:1; min-width:96px; padding:11px 8px; font-size:14px; font-weight:700; border:2px solid #b45309; border-radius:10px; background:#fff; color:#7c2d12; cursor:pointer; }
+#routeBtns button.active, #travelBtns button.active { background:#b45309; color:#fff; }
 .station-item .order { flex:none; width:30px; height:30px; border-radius:50%; background:#7f1d1d; color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; font-size:15px; }
 
 #btnNavi { width:100%; margin-top:12px; padding:14px; font-size:16px; font-weight:700; border:none; border-radius:12px; background:#7f1d1d; color:#fff; cursor:pointer; }
@@ -103,9 +104,12 @@ button.primary { background:#b45309; color:#fff; }
 .badge-area { font-size:11px; opacity:.7; line-height:1.3; }
 .badge-date { font-size:11px; font-weight:700; color:#b45309; }
 .badge-card.unearned .badge-date { color:#6b7280; font-weight:400; }
+#detailBadge[hidden] { display:none; }
 #detailBadge { display:flex; align-items:center; gap:12px; background:#fef3c7; color:#431407; border-radius:12px; padding:10px 14px; margin:6px 8px 10px; font-weight:700; font-size:15px; }
 #detailBadge .medal { width:48px; height:48px; flex:none; }
 #detailBadge .medal-inner { width:33px; height:33px; font-size:17px; }
+#detailBadge .detail-badge-text { flex:1; }
+#btnRevokeBadge { flex:none; padding:10px 12px; font-size:13px; font-weight:700; border:2px solid #b45309; border-radius:10px; background:#fff; color:#7c2d12; cursor:pointer; min-height:44px; }
 #celebrate { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:20px; z-index:11; }
 #celebrate[hidden] { display:none; }
 .celebrate-card { text-align:center; }

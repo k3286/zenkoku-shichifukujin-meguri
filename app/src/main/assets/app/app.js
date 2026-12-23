@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '2.2';
-const APP_VERSION_CODE = 13;
+const APP_VERSION = '2.3';
+const APP_VERSION_CODE = 14;
 // フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
 const HELP_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html';
@@ -9,10 +9,12 @@ const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=jp.k3286.s
 const LS_VISITS = 'shichifukujin-visits-v1';
 const LS_GUIDE = 'shichifukujin-guide-seen-v1';
 const LS_BADGES = 'shichifukujin-badges-v1';
+const LS_BADGES_REVOKED = 'shichifukujin-badges-revoked-v1'; // 取り消したバッジ（再授与防止）
 const LS_LAST = 'shichifukujin-last-course-v1';
 const LS_FONT = 'shichifukujin-font-size-v1';
 const LS_GPS = 'shichifukujin-gps-check-v1'; // 'on' / 'off'（設定だけ。現在地は保存しない）
 const LS_GPS_EXPLAINED = 'shichifukujin-gps-explained-v1';
+const LS_TRAVEL = 'shichifukujin-travel-mode-v1'; // 'walking'（既定）/ 'driving'
 const DATE_UNSET = '日付未設定';
 
 const GODS = [
@@ -57,10 +59,12 @@ function benefitFor(god) {
 const $ = (s) => document.querySelector(s);
 let visits = loadVisits();
 let badges = loadBadges();
+let revokedBadges = loadRevokedBadges();
 let currentCourse = null;
 let selectedPref = '';
 let startStation = '';
 let routeMode = 'official'; // official | reverse | unvisited | unvisitedOnly
+let travelMode = localStorage.getItem(LS_TRAVEL) === 'driving' ? 'driving' : 'walking';
 let listFilter = 'all'; // all | doing | todo | done
 let badgeFilter = 'all'; // all | earned
 let nearbyPrefs = null; // 近くのコース表示中の県リスト
@@ -218,25 +222,46 @@ function renderMap() {
 }
 const MAP_FULL = [0, 0, 2090, 2600];
 let mapView = MAP_FULL.slice();
-function zoomMapTo(target) {
+let mapAnim = 0;
+// 表示範囲を地図の中に収める（端の県も見切れない範囲で止める）
+function clampMapView(v) {
+  const w = Math.min(MAP_FULL[2], Math.max(240, v[2]));
+  const h = Math.min(MAP_FULL[3], Math.max(240, v[3] * (w / v[2])));
+  const x = Math.max(0, Math.min(MAP_FULL[2] - w, v[0]));
+  const y = Math.max(0, Math.min(MAP_FULL[3] - h, v[1]));
+  return [x, y, w, h];
+}
+function setMapView(v) {
+  mapView = clampMapView(v);
   const svg = $('#japanMap');
+  svg.setAttribute('viewBox', mapView.map((n) => Math.round(n)).join(' '));
+  // 拡大しているときだけ県名を出す（手動ズームでも同じ）
+  svg.classList.toggle('zoomed', mapView[2] < MAP_FULL[2] * 0.92);
+}
+function zoomMapTo(target) {
   const from = mapView.slice();
+  const goal = clampMapView(target);
   const t0 = performance.now();
+  const anim = ++mapAnim;
   const step = (now) => {
+    if (anim !== mapAnim) return; // ドラッグ等で割り込まれたら止める
     const k = Math.min(1, (now - t0) / 450);
     const e = 1 - Math.pow(1 - k, 3);
-    mapView = from.map((v, i) => v + (target[i] - v) * e);
-    svg.setAttribute('viewBox', mapView.map((v) => Math.round(v)).join(' '));
+    setMapView(from.map((v, i) => v + (goal[i] - v) * e));
     if (k < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
+// 中心と大きさから表示範囲を作る
+function viewAround(cx, cy, w, h) { return [cx - w / 2, cy - h / 2, w, h]; }
+function prefShape(pref) {
+  return document.querySelector(
+    '#prefShapes .pref[data-pref="' + pref + '"] .pref-shape');
+}
 function zoomToPref(pref) {
-  $('#japanMap').classList.toggle('zoomed', !!pref);
   if (!pref || !PREF_POS[pref]) { zoomMapTo(MAP_FULL); return; }
   // 県の形の大きさに合わせて、その県が中心に来るよう拡大する
-  const shape = document.querySelector(
-    '#prefShapes .pref[data-pref="' + pref + '"] .pref-shape');
+  const shape = prefShape(pref);
   let cx, cy, size = 760;
   if (shape) {
     const bb = shape.getBBox();
@@ -246,9 +271,107 @@ function zoomToPref(pref) {
   } else {
     [cx, cy] = PREF_MARK_POS[pref] || PREF_POS[pref];
   }
-  const vx = Math.max(0, Math.min(MAP_FULL[2] - size, cx - size / 2));
-  const vy = Math.max(0, Math.min(MAP_FULL[3] - size, cy - size / 2));
-  zoomMapTo([vx, vy, size, size]);
+  zoomMapTo(viewAround(cx, cy, size, size));
+}
+// 地方全体（属する県すべての形）が収まる表示範囲にする。
+// 代表県中心の拡大だと北海道のような端の県が見切れるため。
+function zoomToRegion(prefs) {
+  let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+  for (const pref of prefs) {
+    const shape = prefShape(pref);
+    if (!shape) continue;
+    const bb = shape.getBBox();
+    x1 = Math.min(x1, bb.x); y1 = Math.min(y1, bb.y);
+    x2 = Math.max(x2, bb.x + bb.width); y2 = Math.max(y2, bb.y + bb.height);
+  }
+  if (x2 < x1) { zoomMapTo(MAP_FULL); return; }
+  const pad = 60;
+  let w = (x2 - x1) + pad * 2;
+  let h = (y2 - y1) + pad * 2;
+  // 縦横比が極端だと地図が細長くなりすぎるので、余白を足して丸める
+  if (h / w > 1.6) w = h / 1.6;
+  if (h / w < 0.5) h = w * 0.5;
+  zoomMapTo(viewAround((x1 + x2) / 2, (y1 + y2) / 2, w, h));
+}
+// ---- 地図のドラッグ（パン）とピンチズーム ----
+// タップ（県選択）と判別するため、一定以上動いたらドラッグとして
+// 直後の click を無効にする。
+let mapDragMoved = false;
+function initMapGestures() {
+  const svg = $('#japanMap');
+  const pointers = new Map();
+  let startX = 0, startY = 0, startView = null;
+  let pinchDist = 0, pinchView = null, pinchCenter = null;
+  const rect = () => svg.getBoundingClientRect();
+  // 画面座標→地図座標（viewBox の縦横比で要素の高さが変わる前提）
+  const toMap = (clientX, clientY) => {
+    const r = rect();
+    return [mapView[0] + (clientX - r.left) / r.width * mapView[2],
+            mapView[1] + (clientY - r.top) / r.height * mapView[3]];
+  };
+  svg.addEventListener('pointerdown', (e) => {
+    mapAnim++; // 拡大アニメーション中なら止めて手動操作を優先
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+    if (pointers.size === 1) {
+      startX = e.clientX; startY = e.clientY;
+      startView = mapView.slice();
+      mapDragMoved = false;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      pinchView = mapView.slice();
+      pinchCenter = toMap((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      mapDragMoved = true;
+    }
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 1 && startView) {
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (!mapDragMoved && Math.hypot(dx, dy) < 8) return;
+      mapDragMoved = true;
+      const r = rect();
+      setMapView([startView[0] - dx / r.width * startView[2],
+                  startView[1] - dy / r.height * startView[3],
+                  startView[2], startView[3]]);
+    } else if (pointers.size === 2 && pinchView && pinchDist > 0) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (!dist) return;
+      const scale = pinchDist / dist; // 指を広げると表示範囲が狭くなる＝拡大
+      const w = pinchView[2] * scale, h = pinchView[3] * scale;
+      // ピンチ開始時の中心の地点が、指の中心の下に来るようにする
+      const r = rect();
+      const fx = ((a[0] + b[0]) / 2 - r.left) / r.width;
+      const fy = ((a[1] + b[1]) / 2 - r.top) / r.height;
+      setMapView([pinchCenter[0] - fx * w, pinchCenter[1] - fy * h, w, h]);
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 1) {
+      // ピンチから指1本に戻ったら、残った指の位置で掴み直す（跳ね防止）
+      const [[x, y]] = [...pointers.values()];
+      startX = x; startY = y; startView = mapView.slice();
+    }
+    if (pointers.size === 0) { startView = null; pinchView = null; }
+  };
+  svg.addEventListener('pointerup', endPointer);
+  svg.addEventListener('pointercancel', endPointer);
+  // マウスホイールでも拡大・縮小（PC確認用）
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    mapAnim++;
+    const [mx, my] = toMap(e.clientX, e.clientY);
+    const scale = e.deltaY < 0 ? 0.85 : 1 / 0.85;
+    const w = mapView[2] * scale, h = mapView[3] * scale;
+    const r = rect();
+    const fx = (e.clientX - r.left) / r.width;
+    const fy = (e.clientY - r.top) / r.height;
+    setMapView([mx - fx * w, my - fy * h, w, h]);
+  }, { passive: false });
 }
 function prefCourseCount(pref) {
   return COURSES.filter((c) => coursePrefs(c).includes(pref)).length;
@@ -278,18 +401,22 @@ function selectPref(pref) {
   renderCourseList();
   zoomToPref(selectedPref);
 }
-// 地方ボタン（地図を地方単位で拡大して狙いやすくする）
+// 地方ボタン（地方全体が収まるよう拡大して狙いやすくする）
 const REGIONS = [
-  ['北海道・東北', '宮城県'], ['関東', '東京都'], ['中部', '愛知県'],
-  ['近畿', '大阪府'], ['中国・四国', '広島県'], ['九州・沖縄', '福岡県'],
+  ['北海道・東北', ['北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県']],
+  ['関東', ['茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県']],
+  ['中部', ['新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県']],
+  ['近畿', ['三重県', '滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県']],
+  ['中国・四国', ['鳥取県', '島根県', '岡山県', '広島県', '山口県', '徳島県', '香川県', '愛媛県', '高知県']],
+  ['九州・沖縄', ['福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県']],
 ];
 function renderRegionBtns() {
-  $('#regionBtns').innerHTML = REGIONS.map(([label, pref]) =>
-    '<button type="button" data-region="' + pref + '">' + label + '</button>').join('');
+  $('#regionBtns').innerHTML = REGIONS.map(([label], i) =>
+    '<button type="button" data-region="' + i + '">' + label + '</button>').join('');
   for (const b of document.querySelectorAll('#regionBtns button'))
     b.addEventListener('click', () => {
       $('#mapMessage').hidden = true;
-      zoomToPref(b.dataset.region);
+      zoomToRegion(REGIONS[Number(b.dataset.region)][1]);
     });
 }
 
@@ -514,12 +641,19 @@ function loadBadges() {
   catch (e) { return {}; }
 }
 function saveBadges() { localStorage.setItem(LS_BADGES, JSON.stringify(badges)); }
+function loadRevokedBadges() {
+  try { return JSON.parse(localStorage.getItem(LS_BADGES_REVOKED) || '{}'); }
+  catch (e) { return {}; }
+}
+function saveRevokedBadges() {
+  localStorage.setItem(LS_BADGES_REVOKED, JSON.stringify(revokedBadges));
+}
 function hasBadge(course) { return !!badges[course.name]; }
 function badgeCount() { return confirmedCourses().filter((c) => hasBadge(c)).length; }
-// 全札所チェック済みならバッジを授与する（一度獲得したら保持）。新規獲得なら true
+// 全札所チェック済みならバッジを授与する（一度獲得したら保持。取り消し済みは再授与しない）。新規獲得なら true
 function awardBadgeIfComplete(course) {
   const p = courseProgress(course);
-  if (!p.total || p.done < p.total || hasBadge(course)) return false;
+  if (!p.total || p.done < p.total || hasBadge(course) || revokedBadges[course.name]) return false;
   const dates = groupedStations(course).map((g) => visits[visitKey(course.name, g.name)])
     .filter((d) => d && d !== DATE_UNSET).sort();
   badges[course.name] = dates.length ? dates[dates.length - 1] : todayStr();
@@ -572,8 +706,32 @@ function showCelebrate(course) {
   $('#celebrate').hidden = false;
 }
 function hideCelebrate() { $('#celebrate').hidden = true; }
+// バッジの取り消し（間違えて記録したとき用）。札所のチェックは残す。
+// 取り消したままだと満願のまま再授与されてしまうので、取り消し済みとして覚え、
+// チェックを外して未満願に戻した時点でその記憶を消す（再び満願で再獲得できる）。
+function revokeBadge(course) {
+  if (!hasBadge(course)) return;
+  if (!confirm(course.name + 'の制覇バッジを取り消しますか？\n' +
+      '札所のチェックはそのまま残ります。地図の色とバッジ数も戻ります。')) return;
+  const prevDate = badges[course.name];
+  delete badges[course.name];
+  revokedBadges[course.name] = true;
+  saveBadges(); saveRevokedBadges();
+  renderDetail(); renderMap(); renderBadges(); renderCourseList();
+  showToast(course.name + 'のバッジを取り消しました', () => {
+    badges[course.name] = prevDate;
+    delete revokedBadges[course.name];
+    saveBadges(); saveRevokedBadges();
+    renderDetail(); renderMap(); renderBadges(); renderCourseList();
+  });
+}
 // チェック変更後に呼ぶ: 新規満願ならお祝い、地図・一覧・バッジ表示を更新
 function afterVisitChange(course) {
+  const p = courseProgress(course);
+  if (p.total && p.done < p.total && revokedBadges[course.name]) {
+    delete revokedBadges[course.name];
+    saveRevokedBadges();
+  }
   const isNew = awardBadgeIfComplete(course);
   renderDetail();
   renderMap();
@@ -613,13 +771,13 @@ function naviUrl(c) {
   if (names.length < 1) return '';
   const enc = encodeURIComponent;
   if (names.length === 1)
-    return 'https://www.google.com/maps/dir/?api=1&destination=' + enc(names[0]) + '&travelmode=walking';
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + enc(names[0]) + '&travelmode=' + travelMode;
   const waypoints = names.slice(1, -1).map(enc).join('|');
   return 'https://www.google.com/maps/dir/?api=1' +
     '&origin=' + enc(names[0]) +
     '&destination=' + enc(names[names.length - 1]) +
     (waypoints ? '&waypoints=' + waypoints : '') +
-    '&travelmode=walking';
+    '&travelmode=' + travelMode;
 }
 function renderRouteBox(c) {
   const box = $('#routeBox');
@@ -635,6 +793,17 @@ function renderRouteBox(c) {
     (mode === routeMode ? ' class="active"' : '') + '>' + label + '</button>').join('');
   for (const b of document.querySelectorAll('#routeBtns button'))
     b.addEventListener('click', () => { routeMode = b.dataset.route; renderDetail(); });
+  $('#travelBtns').innerHTML = [['walking', '🚶 徒歩'], ['driving', '🚗 車']].map(([mode, label]) =>
+    '<button type="button" data-travel="' + mode + '"' +
+    (mode === travelMode ? ' class="active"' : '') + '>' + label + '</button>').join('');
+  for (const b of document.querySelectorAll('#travelBtns button'))
+    b.addEventListener('click', () => {
+      travelMode = b.dataset.travel;
+      localStorage.setItem(LS_TRAVEL, travelMode); // 次回も覚えておく
+      renderDetail();
+    });
+  $('#btnNavi').textContent =
+    '🧭 この順路でナビ開始（' + (travelMode === 'driving' ? '車' : '徒歩') + '）';
   const order = orderedStations(c).map((g) => g.name);
   $('#routeHint').textContent = order.length
     ? '順路：' + order.join(' → ') + '（距離や所要時間はGoogleマップで確認できます）'
@@ -728,8 +897,12 @@ function renderDetail() {
     '札所確認中のため、まだ制覇できません。分かり次第、追加します。';
   const db = $('#detailBadge');
   db.hidden = !hasBadge(c);
-  if (hasBadge(c)) db.innerHTML = badgeMedalHtml(c, true) +
-    '<span>🏅 制覇バッジ獲得済み（' + esc(badges[c.name]) + '）</span>';
+  if (hasBadge(c)) {
+    db.innerHTML = badgeMedalHtml(c, true) +
+      '<span class="detail-badge-text">🏅 制覇バッジ（' + esc(badges[c.name]) + '）</span>' +
+      '<button type="button" id="btnRevokeBadge">バッジを取り消す</button>';
+    $('#btnRevokeBadge').addEventListener('click', () => revokeBadge(c));
+  }
   renderRouteBox(c);
   $('#stationList').innerHTML = orderedStations(c).map((g, i) => {
     const v = visits[visitKey(c.name, g.name)];
@@ -827,7 +1000,7 @@ function hideGuide() {
 function exportData() {
   return JSON.stringify({
     app: 'zenkoku-shichifukujin-meguri', version: APP_VERSION,
-    exportedAt: todayStr(), visits, badges,
+    exportedAt: todayStr(), visits, badges, badgesRevoked: revokedBadges,
   }, null, 2);
 }
 function importData(text) {
@@ -836,7 +1009,9 @@ function importData(text) {
     throw new Error('形式が違います');
   visits = data.visits || {};
   badges = data.badges || {};
-  saveVisits(); saveBadges();
+  revokedBadges = (data.badgesRevoked && typeof data.badgesRevoked === 'object')
+    ? data.badgesRevoked : {};
+  saveVisits(); saveBadges(); saveRevokedBadges();
   backfillBadges();
   renderMap(); renderCourseList(); renderBadges();
   if (currentCourse) renderDetail();
@@ -902,7 +1077,9 @@ function init() {
     $('#toast').hidden = true;
   });
   renderRegionBtns();
+  initMapGestures();
   $('#japanMap').addEventListener('click', (e) => {
+    if (mapDragMoved) { mapDragMoved = false; return; } // ドラッグ直後は県選択しない
     // まず県の形そのものへのタップ、県境や海側は一番近い県で拾う
     const shape = e.target.closest ? e.target.closest('#prefShapes .pref') : null;
     if (shape) { selectPref(shape.dataset.pref); return; }
@@ -965,15 +1142,15 @@ function init() {
   });
   $('#btnReset').addEventListener('click', () => {
     if (!confirm('回った記録とバッジをすべて消します。よろしいですか？')) return;
-    const prevVisits = visits, prevBadges = badges;
-    visits = {}; badges = {};
-    saveVisits(); saveBadges();
+    const prevVisits = visits, prevBadges = badges, prevRevoked = revokedBadges;
+    visits = {}; badges = {}; revokedBadges = {};
+    saveVisits(); saveBadges(); saveRevokedBadges();
     renderMap(); renderCourseList(); renderBadges();
     if (currentCourse) renderDetail();
     $('#backupStatus').textContent = '記録をすべて消しました。';
     showToast('記録をすべて消しました', () => {
-      visits = prevVisits; badges = prevBadges;
-      saveVisits(); saveBadges();
+      visits = prevVisits; badges = prevBadges; revokedBadges = prevRevoked;
+      saveVisits(); saveBadges(); saveRevokedBadges();
       renderMap(); renderCourseList(); renderBadges();
       if (currentCourse) renderDetail();
     });
@@ -1105,8 +1282,8 @@ window.__shichifukujin = {
     visits: Object.keys(visits).length,
     pref: selectedPref,
     viewBox: document.querySelector('#japanMap').getAttribute('viewBox'),
-    route: routeMode,
-    badges: badgeCount(),
+    route: routeMode, travel: travelMode,
+    badges: badgeCount(), revokedBadges: Object.keys(revokedBadges),
     start: startStation,
     tab: curTab,
     banner: AD_TABS.includes(curTab),

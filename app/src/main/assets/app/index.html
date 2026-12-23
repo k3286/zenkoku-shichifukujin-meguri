@@ -39,7 +39,7 @@
     <p class="hint" id="nearbyInfo"></p>
   </div>
   <div id="mapView">
-    <p class="hint">地図の都道府県をタップすると、その県のコースが見られます。県の色は制覇の進み具合です。🏅は県内すべて制覇した県、？は札所確認中の県です。</p>
+    <p class="hint">地図の都道府県をタップすると、その県のコースが見られます。地図はドラッグで動かし、2本指で拡大・縮小できます。県の色は制覇の進み具合です。🏅は県内すべて制覇した県、？は札所確認中の県です。</p>
     <p class="hint" id="mapBadgeInfo"></p>
     <div class="chips" id="regionBtns" role="group" aria-label="地方で拡大"></div>
     <p class="hint" id="mapMessage" hidden></p>
@@ -160,6 +160,7 @@
       <label class="route-label" for="startSelect">スタートの札所</label>
       <select id="startSelect"></select>
       <div id="routeBtns" role="group" aria-label="順路の候補"></div>
+      <div id="travelBtns" role="group" aria-label="移動手段"></div>
       <button type="button" id="btnNavi" class="primary">🧭 この順路でナビ開始（徒歩）</button>
       <p class="hint" id="routeHint">スタートを選ぶと、回る順番の候補が出ます。</p>
     </div>
