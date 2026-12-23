@@ -1,7 +1,8 @@
 # 全国七福神めぐり
 
-全国の七福神巡りコースを日本地図から探し、札所を回った記録を残せるアプリ。
+全国の七福神巡りコース（40都道府県・135コース）を日本地図から探し、回った札所の記録と制覇バッジを残せるアプリ。県内すべて制覇すると地図のその県が濃い金色＋🏅になります。
 
+- Google Play: https://play.google.com/store/apps/details?id=jp.k3286.shichifukujinmeguri
 - パッケージ名: `jp.k3286.shichifukujinmeguri`
 - 現在のバージョン: 2.2（versionCode 13、2026-12-23に本番公開済み）。次版 2.4（versionCode 15）は内部テスト用にビルド済み（地図のドラッグ移動・ピンチズーム、地方ボタンで地方全体を表示、制覇バッジの取り消し、ナビの徒歩／車をコースごとに選択）
 - 構成: 単一Activity + WebView（既存アプリと同じ方式）。広告用に AdMob 依存AAR/JARを手動組み込み（`tools/prepare_ads.py` でマニフェスト統合）
