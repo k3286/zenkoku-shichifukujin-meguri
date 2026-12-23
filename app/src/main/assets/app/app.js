@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '2.3';
-const APP_VERSION_CODE = 14;
+const APP_VERSION = '2.4';
+const APP_VERSION_CODE = 15;
 // フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
 const HELP_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html';
@@ -14,7 +14,7 @@ const LS_LAST = 'shichifukujin-last-course-v1';
 const LS_FONT = 'shichifukujin-font-size-v1';
 const LS_GPS = 'shichifukujin-gps-check-v1'; // 'on' / 'off'（設定だけ。現在地は保存しない）
 const LS_GPS_EXPLAINED = 'shichifukujin-gps-explained-v1';
-const LS_TRAVEL = 'shichifukujin-travel-mode-v1'; // 'walking'（既定）/ 'driving'
+const LS_TRAVEL = 'shichifukujin-travel-modes-v1'; // コース名 -> 'walking' / 'driving'（未設定は徒歩）
 const DATE_UNSET = '日付未設定';
 
 const GODS = [
@@ -64,18 +64,34 @@ let currentCourse = null;
 let selectedPref = '';
 let startStation = '';
 let routeMode = 'official'; // official | reverse | unvisited | unvisitedOnly
-let travelMode = localStorage.getItem(LS_TRAVEL) === 'driving' ? 'driving' : 'walking';
+let travelModes = loadTravelModes();
 let listFilter = 'all'; // all | doing | todo | done
 let badgeFilter = 'all'; // all | earned
 let nearbyPrefs = null; // 近くのコース表示中の県リスト
 let listScrollY = 0;
 let undoSnapshot = null;
 
-function loadVisits() {
-  try { return JSON.parse(localStorage.getItem(LS_VISITS) || '{}'); }
-  catch (e) { return {}; }
+function loadRecord(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (e) { return {}; }
 }
-function saveVisits() { localStorage.setItem(LS_VISITS, JSON.stringify(visits)); }
+function saveRecord(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+function loadVisits() { return loadRecord(LS_VISITS); }
+function saveVisits() { saveRecord(LS_VISITS, visits); }
+function sanitizeTravelModes(value) {
+  const modes = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return modes;
+  for (const [courseName, mode] of Object.entries(value))
+    if (mode === 'walking' || mode === 'driving') modes[courseName] = mode;
+  return modes;
+}
+function loadTravelModes() { return sanitizeTravelModes(loadRecord(LS_TRAVEL)); }
+function saveTravelModes() { saveRecord(LS_TRAVEL, travelModes); }
+function travelModeFor(course) {
+  return course && travelModes[course.name] === 'driving' ? 'driving' : 'walking';
+}
 function visitKey(courseName, stationName) { return courseName + '|' + stationName; }
 function todayStr() {
   const d = new Date();
@@ -636,18 +652,10 @@ function closeCourse() {
 
 
 // ---- 制覇バッジ ----
-function loadBadges() {
-  try { return JSON.parse(localStorage.getItem(LS_BADGES) || '{}'); }
-  catch (e) { return {}; }
-}
-function saveBadges() { localStorage.setItem(LS_BADGES, JSON.stringify(badges)); }
-function loadRevokedBadges() {
-  try { return JSON.parse(localStorage.getItem(LS_BADGES_REVOKED) || '{}'); }
-  catch (e) { return {}; }
-}
-function saveRevokedBadges() {
-  localStorage.setItem(LS_BADGES_REVOKED, JSON.stringify(revokedBadges));
-}
+function loadBadges() { return loadRecord(LS_BADGES); }
+function saveBadges() { saveRecord(LS_BADGES, badges); }
+function loadRevokedBadges() { return loadRecord(LS_BADGES_REVOKED); }
+function saveRevokedBadges() { saveRecord(LS_BADGES_REVOKED, revokedBadges); }
 function hasBadge(course) { return !!badges[course.name]; }
 function badgeCount() { return confirmedCourses().filter((c) => hasBadge(c)).length; }
 // 全札所チェック済みならバッジを授与する（一度獲得したら保持。取り消し済みは再授与しない）。新規獲得なら true
@@ -771,13 +779,13 @@ function naviUrl(c) {
   if (names.length < 1) return '';
   const enc = encodeURIComponent;
   if (names.length === 1)
-    return 'https://www.google.com/maps/dir/?api=1&destination=' + enc(names[0]) + '&travelmode=' + travelMode;
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + enc(names[0]) + '&travelmode=' + travelModeFor(c);
   const waypoints = names.slice(1, -1).map(enc).join('|');
   return 'https://www.google.com/maps/dir/?api=1' +
     '&origin=' + enc(names[0]) +
     '&destination=' + enc(names[names.length - 1]) +
     (waypoints ? '&waypoints=' + waypoints : '') +
-    '&travelmode=' + travelMode;
+    '&travelmode=' + travelModeFor(c);
 }
 function renderRouteBox(c) {
   const box = $('#routeBox');
@@ -793,13 +801,14 @@ function renderRouteBox(c) {
     (mode === routeMode ? ' class="active"' : '') + '>' + label + '</button>').join('');
   for (const b of document.querySelectorAll('#routeBtns button'))
     b.addEventListener('click', () => { routeMode = b.dataset.route; renderDetail(); });
+  const travelMode = travelModeFor(c);
   $('#travelBtns').innerHTML = [['walking', '🚶 徒歩'], ['driving', '🚗 車']].map(([mode, label]) =>
     '<button type="button" data-travel="' + mode + '"' +
     (mode === travelMode ? ' class="active"' : '') + '>' + label + '</button>').join('');
   for (const b of document.querySelectorAll('#travelBtns button'))
     b.addEventListener('click', () => {
-      travelMode = b.dataset.travel;
-      localStorage.setItem(LS_TRAVEL, travelMode); // 次回も覚えておく
+      travelModes[c.name] = b.dataset.travel; // このコースだけ次回も覚えておく
+      saveTravelModes();
       renderDetail();
     });
   $('#btnNavi').textContent =
@@ -1000,7 +1009,7 @@ function hideGuide() {
 function exportData() {
   return JSON.stringify({
     app: 'zenkoku-shichifukujin-meguri', version: APP_VERSION,
-    exportedAt: todayStr(), visits, badges, badgesRevoked: revokedBadges,
+    exportedAt: todayStr(), visits, badges, badgesRevoked: revokedBadges, travelModes,
   }, null, 2);
 }
 function importData(text) {
@@ -1011,7 +1020,8 @@ function importData(text) {
   badges = data.badges || {};
   revokedBadges = (data.badgesRevoked && typeof data.badgesRevoked === 'object')
     ? data.badgesRevoked : {};
-  saveVisits(); saveBadges(); saveRevokedBadges();
+  travelModes = sanitizeTravelModes(data.travelModes); // 旧バックアップは未設定（徒歩）
+  saveVisits(); saveBadges(); saveRevokedBadges(); saveTravelModes();
   backfillBadges();
   renderMap(); renderCourseList(); renderBadges();
   if (currentCourse) renderDetail();
@@ -1142,15 +1152,15 @@ function init() {
   });
   $('#btnReset').addEventListener('click', () => {
     if (!confirm('回った記録とバッジをすべて消します。よろしいですか？')) return;
-    const prevVisits = visits, prevBadges = badges, prevRevoked = revokedBadges;
-    visits = {}; badges = {}; revokedBadges = {};
-    saveVisits(); saveBadges(); saveRevokedBadges();
+    const prevVisits = visits, prevBadges = badges, prevRevoked = revokedBadges, prevTravelModes = travelModes;
+    visits = {}; badges = {}; revokedBadges = {}; travelModes = {};
+    saveVisits(); saveBadges(); saveRevokedBadges(); saveTravelModes();
     renderMap(); renderCourseList(); renderBadges();
     if (currentCourse) renderDetail();
     $('#backupStatus').textContent = '記録をすべて消しました。';
     showToast('記録をすべて消しました', () => {
-      visits = prevVisits; badges = prevBadges; revokedBadges = prevRevoked;
-      saveVisits(); saveBadges(); saveRevokedBadges();
+      visits = prevVisits; badges = prevBadges; revokedBadges = prevRevoked; travelModes = prevTravelModes;
+      saveVisits(); saveBadges(); saveRevokedBadges(); saveTravelModes();
       renderMap(); renderCourseList(); renderBadges();
       if (currentCourse) renderDetail();
     });
@@ -1282,7 +1292,7 @@ window.__shichifukujin = {
     visits: Object.keys(visits).length,
     pref: selectedPref,
     viewBox: document.querySelector('#japanMap').getAttribute('viewBox'),
-    route: routeMode, travel: travelMode,
+    route: routeMode, travel: travelModeFor(currentCourse), travelModes: { ...travelModes },
     badges: badgeCount(), revokedBadges: Object.keys(revokedBadges),
     start: startStation,
     tab: curTab,
