@@ -16,11 +16,11 @@
 
 | 日本地図 | 地図の拡大 | 順路とナビ |
 |---|---|---|
-| ![日本地図](docs/images/screenshot-map.png) | ![地図の拡大](docs/images/screenshot-zoom.png) | ![順路](docs/images/screenshot-route.png) |
+| ![日本地図](docs/images/screenshot-1-map.png) | ![地図の拡大](docs/images/screenshot-2-zoom.png) | ![順路](docs/images/screenshot-3-route.png) |
 
 | バッジ | 設定 |
 |---|---|
-| ![バッジ](docs/images/screenshot-badges.png) | ![設定](docs/images/screenshot-settings.png) |
+| ![バッジ](docs/images/screenshot-4-badges.png) | ![設定](docs/images/screenshot-5-settings.png) |
 
 使い方: https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html
 
