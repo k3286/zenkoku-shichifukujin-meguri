@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '2.1';
-const APP_VERSION_CODE = 12;
+const APP_VERSION = '2.2';
+const APP_VERSION_CODE = 13;
 // フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
 const HELP_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html';
@@ -143,22 +143,11 @@ function partialFill(ratio) {
   const rgb = from.map((v, i) => Math.round(v + (to[i] - v) * ratio));
   return 'rgb(' + rgb.join(',') + ')';
 }
-// 県名は県の中心（PREF_MARK_POS）のやや上に置き、🏅・？はその下。
-// 小さい県が集まる所は隣県の県名と被らないよう個別にずらす（中心からは大きく離さない）。
-const PREF_LABEL_OFFSET = {
-  '宮城県': [14, -10], '山形県': [-12, 8],
-  '栃木県': [8, -12], '群馬県': [-6, 4], '埼玉県': [-8, -14],
-  '東京都': [24, -14], '神奈川県': [-14, 26], '山梨県': [-14, -10], '千葉県': [12, -4],
-  '福井県': [-10, -8], '岐阜県': [10, 6],
-  '滋賀県': [16, -18], '京都府': [-12, 2], '兵庫県': [-20, -6],
-  '奈良県': [0, -16], '三重県': [24, 28], '大阪府': [-34, 6], '和歌山県': [10, 8],
-  '香川県': [-8, -12], '徳島県': [10, 8], '愛媛県': [-16, -8], '高知県': [14, 10],
-  '佐賀県': [24, -20], '長崎県': [-24, 14], '熊本県': [-10, 8], '大分県': [12, -10],
-};
+// 県名ラベルは県の形の中（中心付近・やや上）に収まる位置を
+// tools/make_pref_labels.py で計算済み（pref-labels.js）。
+// 小さい県は文字サイズを下げ、県外・海上に置かない。
 function prefLabelPos(pref) {
-  const [x, y] = PREF_MARK_POS[pref] || PREF_POS[pref];
-  const [dx, dy] = PREF_LABEL_OFFSET[pref] || [0, 0];
-  return [x + dx, y - 12 + dy];
+  return PREF_LABEL_POS[pref] || [...(PREF_MARK_POS[pref] || PREF_POS[pref]), 30];
 }
 function renderMap() {
   const counts = {};       // 収録判定用（札所確認中コースも含む）
@@ -203,13 +192,17 @@ function renderMap() {
       (selectedPref === pref
         ? '<path class="pref-selected-outline" d="' + d + '"></path>' : '') +
       '</g>');
-    const [lx, ly] = prefLabelPos(pref);
+    const [lx, ly, lfs] = prefLabelPos(pref);
     const marker = complete ? '🏅' : confirmingOnly ? '？' : '';
     labels.push('<g class="pref-mark" data-pref="' + pref + '">' +
-      '<text class="pref-name" x="' + lx + '" y="' + ly + '">' + pref + '</text></g>');
-    if (marker) markers.push('<text class="pref-marker' +
-      (confirmingOnly ? ' confirming-mark' : '') + '" data-pref="' + pref +
-      '" x="' + lx + '" y="' + (ly + 50) + '">' + marker + '</text>');
+      '<text class="pref-name" x="' + lx + '" y="' + Math.round(ly + lfs * 0.35) +
+      '" style="font-size:' + lfs + 'px">' + pref + '</text></g>');
+    if (marker) {
+      const [mx, my] = PREF_MARKER_POS[pref] || [lx, ly + 50];
+      markers.push('<text class="pref-marker' +
+        (confirmingOnly ? ' confirming-mark' : '') + '" data-pref="' + pref +
+        '" x="' + mx + '" y="' + (my + 13) + '">' + marker + '</text>');
+    }
   }
   $('#prefShapes').innerHTML = shapes.join('');
   $('#prefMarks').innerHTML = labels.join('');

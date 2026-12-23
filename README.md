@@ -3,7 +3,7 @@
 全国の七福神巡りコースを日本地図から探し、札所を回った記録を残せるアプリ。
 
 - パッケージ名: `jp.k3286.shichifukujinmeguri`
-- 現在のバージョン: 2.1（versionCode 12、本番公開準備中。内部テスト公開中は 2.0 / versionCode 11）
+- 現在のバージョン: 2.2（versionCode 13、本番公開準備中。内部テスト公開中は 2.1 / versionCode 12）
 - 構成: 単一Activity + WebView（既存アプリと同じ方式）。広告用に AdMob 依存AAR/JARを手動組み込み（`tools/prepare_ads.py` でマニフェスト統合）
 - 日本地図はWikimedia Commons「Japan prefectures.svg」（Andreasl01作、CC0）を加工して埋め込み、出典をアプリ内に明記。都道府県タップで絞り込み、県そのものの色で制覇の進み具合を表示
 - 札所の地図リンクはGoogleマップ検索を外部アプリ/ブラウザで開く

@@ -139,7 +139,7 @@ button.primary { background:#b45309; color:#fff; }
 #japanMap .pref .hit { fill:transparent; stroke:none; pointer-events:none; }
 #japanMap .pref-name { display:none; font-size:30px; font-weight:700; fill:#7f1d1d; text-anchor:middle; paint-order:stroke; stroke:#fff7ed; stroke-width:7; }
 #japanMap.zoomed .pref-name { display:block; }
-#japanMap.zoomed #prefMarks text, #japanMap.zoomed #prefMarkers text { font-size:36px; }
+#japanMap.zoomed #prefMarkers text { font-size:30px; }
 #japanMap.zoomed #prefMarkers .confirming-mark { font-size:40px; }
 #japanMap.zoomed #prefMarks .pref-name { font-size:30px; }
 #toast { position:fixed; left:12px; right:12px; bottom:76px; z-index:30; display:flex; align-items:center; gap:10px; background:#431407; color:#fff7ed; border-radius:12px; padding:12px 14px; font-size:14px; box-shadow:0 4px 16px rgba(0,0,0,.35); }
