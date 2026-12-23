@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '1.8';
-const APP_VERSION_CODE = 9;
+const APP_VERSION = '1.9';
+const APP_VERSION_CODE = 10;
 // フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
 const HELP_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html';
@@ -152,27 +152,34 @@ function renderMap() {
     const cn = confirmedCounts[pref] || 0;
     const ratio = cn ? bn / cn : 0;
     const complete = cn > 0 && bn === cn;
+    // 収録はあるが札所確認中コースだけの県（福岡県）は、未収録県とも
+    // 制覇できる県とも区別できる「確認中」の見た目にする
+    const confirmingOnly = n > 0 && cn === 0;
     // 県の色: 未制覇=薄赤、一部制覇=制覇割合に応じて濃いオレンジ、全制覇=金色
     const fill = complete ? 'rgba(245,158,11,.92)'
       : bn ? 'rgba(245,158,11,' + (0.35 + 0.45 * ratio).toFixed(2) + ')'
       : '';
     return '<g class="pref' + (n ? ' has-course' : '') + (bn ? ' has-badge' : '') +
-      (complete ? ' pref-complete' : '') +
+      (complete ? ' pref-complete' : '') + (confirmingOnly ? ' confirming-only' : '') +
       (selectedPref === pref ? ' selected' : '') + '" data-pref="' + pref +
       '" data-ratio="' + ratio.toFixed(2) + '">' +
       '<circle class="hit" cx="' + x + '" cy="' + y + '" r="135"></circle>' +
       '<circle cx="' + x + '" cy="' + y + '" r="72"' +
       (fill ? ' style="fill:' + fill + '"' : '') + '></circle>' +
       (bn ? '<text x="' + x + '" y="' + (y + 22) + '">🏅</text>'
+          : confirmingOnly ? '<text class="confirming-mark" x="' + x + '" y="' + (y + 24) + '">？</text>'
           : (n ? '<text x="' + x + '" y="' + (y + 22) + '">📍</text>' : '')) +
       '<text class="pref-name" x="' + x + '" y="' + (y + 118) + '">' + pref + '</text></g>';
   }).join('');
   // タップ位置から一番近い県を選ぶ（当たり判定が重なっても誤選択しない）
   $('#regionLabel').textContent = selectedPref ? selectedPref + 'のコースを表示中' : '全国を表示中';
   const selBadges = selectedPref ? (badgeCounts[selectedPref] || 0) : 0;
+  const selConfirmed = selectedPref ? (confirmedCounts[selectedPref] || 0) : 0;
   $('#mapBadgeInfo').textContent = '🏅 制覇バッジ ' + badgeCount() + ' / ' + confirmedCourses().length + ' 個' +
-    (selectedPref ? '（' + selectedPref + 'では ' + selBadges + ' / ' + (confirmedCounts[selectedPref] || 0) + ' コース制覇' +
-      (confirmedCounts[selectedPref] && selBadges === confirmedCounts[selectedPref] ? '・県内すべて制覇🏅' : '') + '）' : '');
+    (selectedPref ? (selConfirmed
+      ? '（' + selectedPref + 'では ' + selBadges + ' / ' + selConfirmed + ' コース制覇' +
+        (selBadges === selConfirmed ? '・県内すべて制覇🏅' : '') + '）'
+      : '（' + selectedPref + 'は札所確認中）') : '');
 }
 const MAP_FULL = [0, 0, 2090, 2600];
 let mapView = MAP_FULL.slice();
@@ -201,6 +208,9 @@ function zoomToPref(pref) {
 function prefCourseCount(pref) {
   return COURSES.filter((c) => coursePrefs(c).includes(pref)).length;
 }
+function prefConfirmedCount(pref) {
+  return COURSES.filter((c) => isConfirmed(c) && coursePrefs(c).includes(pref)).length;
+}
 function selectPref(pref) {
   const msg = $('#mapMessage');
   if (pref && selectedPref !== pref && prefCourseCount(pref) === 0) {
@@ -209,9 +219,16 @@ function selectPref(pref) {
     zoomToPref(pref);
     return;
   }
-  msg.hidden = true;
   nearbyPrefs = null;
   selectedPref = selectedPref === pref ? '' : pref;
+  // 札所確認中コースだけの県は、コース一覧は見せつつ制覇できない旨を伝える
+  if (selectedPref && prefConfirmedCount(selectedPref) === 0) {
+    msg.textContent = selectedPref +
+      'は札所確認中のため、まだ制覇できません。今後の更新で対応予定です。';
+    msg.hidden = false;
+  } else {
+    msg.hidden = true;
+  }
   renderMap();
   renderCourseList();
   zoomToPref(selectedPref);
@@ -274,7 +291,9 @@ function renderCourseList() {
       '<span class="meta"><span class="name">' + (hasBadge(c) ? '🏅 ' : '') + esc(c.name) + '</span>' +
       '<span class="area" style="display:block">' + esc(c.area) +
       (p.total ? '・札所' + p.total + 'か所' : '・札所は確認中') + '</span></span>' +
-      '<span class="prog">' + (hasBadge(c) ? '制覇' : (p.done ? p.done + '/' + p.total + '（' + pct + '%）' : '')) + '</span>' +
+      '<span class="prog">' + (hasBadge(c) ? '制覇'
+        : !p.total ? '確認中'
+        : (p.done ? p.done + '/' + p.total + '（' + pct + '%）' : '')) + '</span>' +
       '<span class="chev">›</span></button>';
   }).join('');
   for (const btn of document.querySelectorAll('.course-item')) {
@@ -453,7 +472,7 @@ function renderDetail() {
   $('#progressText').textContent = p.total ?
     '達成率 ' + pct + '%（' + p.done + ' / ' + p.total + ' か所）' +
     (pct === 100 ? '　🎉 満願です！' : '') :
-    '札所の詳細は確認中です。分かり次第、追加します。';
+    '札所確認中のため、まだ制覇できません。分かり次第、追加します。';
   const db = $('#detailBadge');
   db.hidden = !hasBadge(c);
   if (hasBadge(c)) db.innerHTML = badgeMedalHtml(c, true) +

@@ -69,6 +69,10 @@ button.primary { background:#b45309; color:#fff; }
 #prefPins .pref { cursor:pointer; }
 #prefPins circle { fill:transparent; stroke:transparent; }
 #prefPins .has-course circle { fill:rgba(220,38,38,.18); stroke:#dc2626; stroke-width:6; }
+/* 札所確認中コースだけの県: 灰色の破線＋「？」で未収録県・通常の県と区別 */
+#prefPins .confirming-only circle { fill:rgba(107,114,128,.16); stroke:#6b7280; stroke-width:6; stroke-dasharray:16 12; }
+#prefPins .confirming-mark { font-size:72px; font-weight:700; fill:#4b5563; }
+#prefPins .confirming-only.selected circle { fill:rgba(107,114,128,.45); stroke:#374151; stroke-width:8; }
 #prefPins .selected circle { fill:rgba(220,38,38,.55); stroke:#7f1d1d; stroke-width:8; }
 #prefPins text { font-size:64px; text-anchor:middle; pointer-events:none; }
 .credit { font-size:11px; opacity:.75; text-align:center; padding:4px 8px 0; }
@@ -117,6 +121,7 @@ button.primary { background:#b45309; color:#fff; }
 #mapLegend .sw-none { background:rgba(220,38,38,.18); }
 #mapLegend .sw-part { background:rgba(245,158,11,.65); border-color:#d97706; }
 #mapLegend .sw-full { background:rgba(245,158,11,.92); border-color:#b45309; }
+#mapLegend .sw-confirming { background:rgba(107,114,128,.16); border-color:#6b7280; border-style:dashed; }
 
 /* 改善16件: チップ・続きから・近くのコース・トースト・文字サイズ */
 .chips { display:flex; gap:6px; flex-wrap:wrap; padding:4px 0 8px; }
