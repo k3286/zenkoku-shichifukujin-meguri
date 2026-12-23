@@ -20,7 +20,8 @@
 
 <section id="tab-courses" class="tab active">
   <div id="courseListView">
-  <input id="search" type="search" placeholder="コース名・地域で検索（例：浅草）">
+  <input id="search" type="search" placeholder="コース名・地域・札所名・神様名で検索（例：浅草・恵比寿）" aria-label="コース名・地域・札所名・神様名で検索">
+  <div id="activeConditions" class="chips" role="group" aria-label="いまの絞り込み条件" hidden></div>
   <div class="chips" id="filterChips" role="group" aria-label="コースの絞り込み">
     <button type="button" data-filter="all" class="active">すべて</button>
     <button type="button" data-filter="doing">進行中</button>
@@ -28,7 +29,7 @@
     <button type="button" data-filter="done">制覇済み</button>
   </div>
   <button type="button" id="btnContinue" class="continue-btn" hidden></button>
-  <div class="nearby-box">
+  <div class="nearby-box" id="nearbyBox">
     <label for="nearbyPref">近くのコースを探す（県を選ぶと、その県と近隣の県のコースを表示）</label>
     <div class="nearby-row">
       <select id="nearbyPref"></select>
@@ -137,9 +138,12 @@
       <span id="regionLabel"></span>
     </div>
   </div>
-    <p class="hint" id="courseCount"></p>
+    <p class="hint" id="courseCount" aria-live="polite"></p>
     <div id="courseList"></div>
-    <p class="hint" id="listEmpty" hidden>見つかりませんでした。別の言葉で検索してください。</p>
+    <div id="listEmpty" hidden>
+      <p class="hint">見つかりませんでした。別の言葉で検索するか、条件を解除してください。</p>
+      <button type="button" id="btnEmptyClear" class="btn-line">条件をすべて解除</button>
+    </div>
   </div>
   <div id="courseDetailView" hidden>
     <button id="btnBack" class="back">‹ コース一覧に戻る</button>

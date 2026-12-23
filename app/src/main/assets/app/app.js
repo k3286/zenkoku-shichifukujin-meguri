@@ -271,18 +271,154 @@ function renderContinue() {
     (p.total ? '（' + p.done + ' / ' + p.total + ' か所）' : '（札所は確認中）');
   btn.hidden = false;
 }
+
+// ---- 検索 ----
+// 神様名の表記ゆれを正式名に寄せる（恵比須・恵美寿なども恵比寿で探せる）
+const GOD_VARIANTS = {
+  '恵比寿': ['恵比須', '恵比寿神', '恵比須神', '恵比須天', '恵美寿'],
+  '大黒天': ['大国神'],
+  '毘沙門天': ['毘沙門'],
+  '弁財天': ['弁才天', '男弁財天'],
+  '寿老人': ['寿老神'],
+  '布袋尊': ['布袋'],
+};
+const GOD_CANON = {};
+for (const [canon, vars] of Object.entries(GOD_VARIANTS)) {
+  GOD_CANON[canon] = canon;
+  for (const v of vars) GOD_CANON[v] = canon;
+}
+function canonGod(god) { return GOD_CANON[god] || god; }
+// かな読み辞書（神様名・都道府県・主要地名）。カタカナ入力もひらがなに寄せて引く
+const KANA_ALIASES = {
+  'えびす': '恵比寿', 'だいこくてん': '大黒天', 'だいこく': '大黒天',
+  'びしゃもんてん': '毘沙門天', 'びしゃもん': '毘沙門天',
+  'べんざいてん': '弁財天', 'ふくろくじゅ': '福禄寿',
+  'じゅろうじん': '寿老人', 'ほていそん': '布袋尊', 'ほてい': '布袋尊',
+  'きっしょうてん': '吉祥天',
+  'ほっかいどう': '北海道', 'あおもり': '青森県', 'いわて': '岩手県',
+  'みやぎ': '宮城県', 'あきた': '秋田県', 'やまがた': '山形県',
+  'ふくしま': '福島県', 'いばらき': '茨城県', 'とちぎ': '栃木県',
+  'ぐんま': '群馬県', 'さいたま': '埼玉県', 'ちば': '千葉県',
+  'とうきょう': '東京都', 'かながわ': '神奈川県', 'にいがた': '新潟県',
+  'とやま': '富山県', 'いしかわ': '石川県', 'ふくい': '福井県',
+  'やまなし': '山梨県', 'ながの': '長野県', 'ぎふ': '岐阜県',
+  'しずおか': '静岡県', 'あいち': '愛知県', 'みえ': '三重県',
+  'しが': '滋賀県', 'きょうと': '京都府', 'おおさか': '大阪府',
+  'ひょうご': '兵庫県', 'なら': '奈良県', 'わかやま': '和歌山県',
+  'とっとり': '鳥取県', 'しまね': '島根県', 'おかやま': '岡山県',
+  'ひろしま': '広島県', 'やまぐち': '山口県', 'とくしま': '徳島県',
+  'かがわ': '香川県', 'えひめ': '愛媛県', 'こうち': '高知県',
+  'ふくおか': '福岡県', 'さが': '佐賀県', 'ながさき': '長崎県',
+  'くまもと': '熊本県', 'おおいた': '大分県', 'みやざき': '宮崎県',
+  'かごしま': '鹿児島県', 'おきなわ': '沖縄県',
+  'あさくさ': '浅草', 'はこだて': '函館', 'せんだい': '仙臺',
+  'よこはま': '横浜', 'かわさき': '川崎', 'かまくら': '鎌倉',
+  'いちかわ': '市川', 'ふなばし': '船橋', 'つるみ': '鶴見',
+  'なごや': '名古屋', 'こうべ': '神戸', 'ひめじ': '姫路',
+  'さっぽろ': '札幌', 'はかた': '博多', 'まつやま': '松山',
+  'なは': '那覇', 'しぶや': '渋谷', 'しんじゅく': '新宿',
+  'いけぶくろ': '池袋', 'うえの': '上野', 'にほんばし': '日本橋',
+  'ぎんざ': '銀座', 'あきはばら': '秋葉原', 'すみだ': '墨田',
+  'めぐろ': '目黒', 'せたがや': '世田谷', 'すぎなみ': '杉並',
+  'ねりま': '練馬', 'いたばし': '板橋', 'あだち': '足立',
+  'かつしか': '葛飾', 'えどがわ': '江戸川', 'さかい': '堺',
+  'うじ': '宇治', 'おおつ': '大津',
+};
+function normalizeSearch(s) {
+  return String(s).toLowerCase()
+    .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+}
+function searchTokens(kw) {
+  return normalizeSearch(kw).split(/[\s　]+/).filter(Boolean);
+}
+// 都道府県名・その略称（京都・東京など）は、その県のコースだけに当てる。
+// 「京都」が「東京都」に誤一致しないようにするため
+function prefForToken(token) {
+  for (const pref of Object.keys(PREF_POS)) {
+    if (token === pref || token === pref.replace(/(都|府|県)$/, '')) return pref;
+  }
+  return '';
+}
+function tokenMatchesCourse(course, token) {
+  if (KANA_ALIASES[token]) return tokenMatchesCourse(course, KANA_ALIASES[token]);
+  // かなの途中まで（えび・あさ等）でも読み辞書を引く
+  if (/^[ぁ-んー]{2,}$/.test(token)) {
+    const hits = Object.keys(KANA_ALIASES).filter((k) => k.startsWith(token));
+    if (hits.length) return hits.some((k) => tokenMatchesCourse(course, KANA_ALIASES[k]));
+  }
+  const pref = prefForToken(token);
+  if (pref) return coursePrefs(course).includes(pref);
+  const godCanon = GOD_CANON[token];
+  if (godCanon) {
+    return course.stations.some(([, god]) =>
+      god.split('・').some((g) => canonGod(g.trim()) === godCanon));
+  }
+  if (course.name.includes(token)) return true;
+  if (course.stations.some(([name, god]) => name.includes(token) || god.includes(token))) {
+    return true;
+  }
+  // 地域は都道府県名を取り除いてから比べる（県名の一部への誤一致防止）。
+  // 備考（note）は検索対象にしない
+  let area = course.area;
+  for (const p of coursePrefs(course)) area = area.split(p).join('');
+  return area.includes(token);
+}
+const FILTER_LABELS = { doing: '進行中', todo: '未訪問', done: '制覇済み' };
+// いまの絞り込み条件をチップで出し、個別解除と一括解除ができるようにする
+function renderActiveConditions(kw) {
+  const box = $('#activeConditions');
+  const chips = [];
+  if (kw) chips.push(['search', '検索「' + kw + '」']);
+  if (selectedPref) chips.push(['pref', selectedPref]);
+  if (nearbyPrefs) chips.push(['nearby', '近くのコース']);
+  if (listFilter !== 'all') chips.push(['filter', FILTER_LABELS[listFilter]]);
+  box.hidden = !chips.length;
+  box.innerHTML = chips.map(([key, label]) =>
+    '<button type="button" class="cond-chip" data-clear="' + key +
+    '" aria-label="' + esc(label) + 'の条件を解除">' + esc(label) + ' ×</button>').join('') +
+    (chips.length ? '<button type="button" class="cond-clear-all" data-clear="all">条件をすべて解除</button>' : '');
+  for (const btn of box.querySelectorAll('button')) {
+    btn.addEventListener('click', () => clearConditions(btn.dataset.clear));
+  }
+}
+function clearConditions(which) {
+  if (which === 'all' || which === 'search') $('#search').value = '';
+  if (which === 'all' || which === 'pref') {
+    selectedPref = '';
+    $('#mapMessage').hidden = true;
+    zoomToPref('');
+  }
+  if (which === 'all' || which === 'nearby') {
+    nearbyPrefs = null;
+    $('#btnNearbyClear').hidden = true;
+    $('#nearbyInfo').textContent = '';
+  }
+  if (which === 'all' || which === 'filter') {
+    listFilter = 'all';
+    for (const x of document.querySelectorAll('#filterChips button')) {
+      x.classList.toggle('active', x.dataset.filter === 'all');
+    }
+  }
+  renderMap();
+  renderCourseList();
+}
+
 function renderCourseList() {
   const kw = $('#search').value.trim();
+  const tokens = searchTokens(kw);
+  // 検索中は地図・近くのコースを畳んで、結果を検索欄のすぐ下に出す
+  $('#courseListView').classList.toggle('searching', tokens.length > 0);
   const list = COURSES.filter((c) =>
     (nearbyPrefs ? coursePrefs(c).some((p) => nearbyPrefs.includes(p))
       : (!selectedPref || coursePrefs(c).includes(selectedPref))) &&
     (listFilter === 'all' || courseState(c) === listFilter) &&
-    (!kw || c.name.includes(kw) || c.area.includes(kw) ||
-    c.stations.some(([n]) => n.includes(kw)) || (c.note || '').includes(kw)));
-  $('#courseCount').textContent =
-    '収録コース ' + COURSES.length + ' 件' +
-    (nearbyPrefs ? '（近くのコース ' + list.length + ' 件）'
-      : (kw || listFilter !== 'all' ? '（絞り込み結果 ' + list.length + ' 件）' : ''));
+    tokens.every((token) => tokenMatchesCourse(c, token)));
+  $('#courseCount').textContent = tokens.length
+    ? '検索結果 ' + list.length + ' 件'
+    : '収録コース ' + COURSES.length + ' 件' +
+      (nearbyPrefs ? '（近くのコース ' + list.length + ' 件）'
+        : (listFilter !== 'all' ? '（絞り込み結果 ' + list.length + ' 件）' : ''));
+  renderActiveConditions(kw);
   $('#listEmpty').hidden = list.length > 0;
   $('#courseList').innerHTML = list.map((c) => {
     const p = courseProgress(c);
@@ -607,6 +743,7 @@ function init() {
   for (const b of document.querySelectorAll('#tabs button'))
     b.addEventListener('click', () => switchTab(b.dataset.tab));
   $('#search').addEventListener('input', renderCourseList);
+  $('#btnEmptyClear').addEventListener('click', () => clearConditions('all'));
   for (const b of document.querySelectorAll('#filterChips button'))
     b.addEventListener('click', () => {
       listFilter = b.dataset.filter;

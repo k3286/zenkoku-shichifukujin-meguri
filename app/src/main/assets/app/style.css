@@ -147,3 +147,21 @@ body.font-large .hint, body.font-large .note { font-size:15px; }
 body.font-large .course-item .name, body.font-large .station-item .name { font-size:18px; }
 .station-item .date[hidden] { display:none; }
 .continue-btn[hidden] { display:none; }
+
+/* 検索改善: 検索中は地図・近くのコースを畳み、件数と結果を検索欄のすぐ下へ */
+#courseListView.searching { display:flex; flex-direction:column; }
+#courseListView.searching #search { order:1; }
+#courseListView.searching #courseCount { order:2; }
+#courseListView.searching #activeConditions { order:3; }
+#courseListView.searching #filterChips { order:4; }
+#courseListView.searching #courseList { order:5; }
+#courseListView.searching #listEmpty { order:6; }
+#courseListView.searching #mapView,
+#courseListView.searching #nearbyBox,
+#courseListView.searching #btnContinue { display:none !important; }
+#activeConditions { padding-top:6px; }
+#activeConditions[hidden] { display:none; }
+#activeConditions .cond-chip { background:#7f1d1d; color:#fff7ed; border-color:#7f1d1d; }
+#activeConditions .cond-clear-all { background:#f59e0b; color:#431407; border-color:#b45309; }
+#listEmpty { padding:8px; }
+#listEmpty[hidden] { display:none; }
