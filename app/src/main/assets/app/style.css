@@ -74,9 +74,9 @@ button.primary { background:#b45309; color:#fff; }
 #prefShapes .pref { cursor:pointer; }
 #prefShapes .pref-shape { stroke-width:9; stroke-linejoin:round; }
 #prefShapes .pref-selected-outline { fill:none; stroke:#7f1d1d; stroke-width:7; stroke-linejoin:round; pointer-events:none; }
-#prefMarks text { font-size:64px; text-anchor:middle; pointer-events:none; }
+#prefMarks text, #prefMarkers text { font-size:64px; text-anchor:middle; pointer-events:none; }
 /* 札所確認中コースだけの県: 灰色＋「？」で未収録県・通常の県と区別 */
-#prefMarks .confirming-mark { font-size:72px; font-weight:700; fill:#4b5563; }
+#prefMarkers .confirming-mark { font-size:72px; font-weight:700; fill:#4b5563; }
 .credit { font-size:11px; opacity:.75; text-align:center; padding:4px 8px 0; }
 .map-actions { display:flex; align-items:center; gap:10px; padding:8px; }
 .map-actions button { padding:11px 16px; font-size:15px; font-weight:700; border:none; border-radius:10px; cursor:pointer; }
@@ -137,11 +137,11 @@ button.primary { background:#b45309; color:#fff; }
 #btnNearbyClear { background:#fff7ed; color:#7f1d1d; }
 #mapMessage { background:#fef3c7; color:#431407; border-radius:10px; font-weight:700; }
 #japanMap .pref .hit { fill:transparent; stroke:none; pointer-events:none; }
-#japanMap .pref-name { display:none; font-size:34px; font-weight:700; fill:#7f1d1d; text-anchor:middle; paint-order:stroke; stroke:#fff7ed; stroke-width:8; }
+#japanMap .pref-name { display:none; font-size:30px; font-weight:700; fill:#7f1d1d; text-anchor:middle; paint-order:stroke; stroke:#fff7ed; stroke-width:7; }
 #japanMap.zoomed .pref-name { display:block; }
-#japanMap.zoomed #prefMarks text { font-size:42px; }
-#japanMap.zoomed #prefMarks .confirming-mark { font-size:46px; }
-#japanMap.zoomed #prefMarks .pref-name { font-size:34px; }
+#japanMap.zoomed #prefMarks text, #japanMap.zoomed #prefMarkers text { font-size:36px; }
+#japanMap.zoomed #prefMarkers .confirming-mark { font-size:40px; }
+#japanMap.zoomed #prefMarks .pref-name { font-size:30px; }
 #toast { position:fixed; left:12px; right:12px; bottom:76px; z-index:30; display:flex; align-items:center; gap:10px; background:#431407; color:#fff7ed; border-radius:12px; padding:12px 14px; font-size:14px; box-shadow:0 4px 16px rgba(0,0,0,.35); }
 #toast[hidden] { display:none; }
 #toastMsg { flex:1; }

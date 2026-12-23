@@ -1,6 +1,13 @@
 package jp.k3286.shichifukujinmeguri
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
@@ -131,6 +138,7 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(LinkBridge(this), "AndroidLink")
         webView.addJavascriptInterface(UpdateBridge(this), "AndroidUpdate")
         webView.addJavascriptInterface(ShareBridge(this), "AndroidShare")
+        webView.addJavascriptInterface(LocationBridge(this), "AndroidLocation")
         // バナー広告（表示切り替えは JS の AndroidAd ブリッジ経由）
         val ad = BannerAd(this, findViewById<FrameLayout>(R.id.adContainer), BANNER_UNIT_ID)
         bannerAd = ad
@@ -158,6 +166,7 @@ class MainActivity : Activity() {
         // AdMob バナー広告ユニット
         private const val BANNER_UNIT_ID = "ca-app-pub-9693378212132122/6050239615"
         private const val FILE_CHOOSER_REQUEST = 1001
+        private const val LOCATION_PERMISSION_REQUEST = 1002
     }
 
     @Deprecated("Deprecated in Java")
@@ -227,6 +236,129 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    /**
+     * 訪問チェック時の現在地確認ブリッジ（任意機能）。
+     * JS の window.AndroidLocation.requestLocation() から呼ばれ、
+     * 結果は window.__onLocation(lat, lon, accuracy) /
+     * window.__onLocationError(reason) で返す。
+     * 現在地はこの場の距離確認だけに使い、保存も送信もしない。
+     */
+    class LocationBridge(private val activity: MainActivity) {
+        @JavascriptInterface
+        fun requestLocation() {
+            activity.runOnUiThread { activity.startLocationRequest() }
+        }
+    }
+
+    private var locationListener: LocationListener? = null
+    private var locationTimeout: Runnable? = null
+
+    private fun hasLocationPermission(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun startLocationRequest() {
+        if (!hasLocationPermission()) {
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                ),
+                LOCATION_PERMISSION_REQUEST
+            )
+            return
+        }
+        fetchCurrentLocation()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != LOCATION_PERMISSION_REQUEST) return
+        if (hasLocationPermission()) fetchCurrentLocation()
+        else notifyLocationError("denied")
+    }
+
+    private fun notifyLocation(loc: Location) {
+        webView.evaluateJavascript(
+            "window.__onLocation && window.__onLocation(" +
+                loc.latitude + "," + loc.longitude + "," + loc.accuracy + ")",
+            null
+        )
+    }
+
+    private fun notifyLocationError(reason: String) {
+        webView.evaluateJavascript(
+            "window.__onLocationError && window.__onLocationError('" + reason + "')",
+            null
+        )
+    }
+
+    private fun stopLocationUpdates() {
+        val lm = getSystemService(LocationManager::class.java)
+        locationListener?.let { lm?.removeUpdates(it) }
+        locationListener = null
+        locationTimeout?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        locationTimeout = null
+    }
+
+    private fun fetchCurrentLocation() {
+        val lm = getSystemService(LocationManager::class.java)
+        if (lm == null) { notifyLocationError("unavailable"); return }
+        stopLocationUpdates()
+        // 直近2分以内の最後の位置があればすぐ返す（精度はJS側で判定）
+        try {
+            val last = listOf(
+                LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER
+            ).mapNotNull { provider ->
+                try { lm.getLastKnownLocation(provider) } catch (e: Exception) { null }
+            }.maxByOrNull { it.time }
+            if (last != null &&
+                System.currentTimeMillis() - last.time < 2 * 60 * 1000) {
+                notifyLocation(last)
+                return
+            }
+        } catch (e: SecurityException) {
+            notifyLocationError("denied"); return
+        }
+        val listener = object : LocationListener {
+            override fun onLocationChanged(loc: Location) {
+                stopLocationUpdates()
+                notifyLocation(loc)
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+        locationListener = listener
+        var requested = false
+        for (provider in listOf(
+            LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER
+        )) {
+            try {
+                if (lm.isProviderEnabled(provider)) {
+                    lm.requestLocationUpdates(provider, 0L, 0f, listener)
+                    requested = true
+                }
+            } catch (e: Exception) { /* 次のプロバイダを試す */ }
+        }
+        if (!requested) {
+            stopLocationUpdates()
+            notifyLocationError("unavailable")
+            return
+        }
+        val timeout = Runnable {
+            stopLocationUpdates()
+            notifyLocationError("timeout")
+        }
+        locationTimeout = timeout
+        Handler(Looper.getMainLooper()).postDelayed(timeout, 8000)
     }
 
     private fun openExternal(url: String, showError: Boolean) {

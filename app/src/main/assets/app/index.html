@@ -126,6 +126,7 @@
 		
 	</g>
       <g id="prefMarks"></g>
+      <g id="prefMarkers"></g>
     </svg>
     <div id="mapLegend" aria-label="地図の色の意味">
       <span><i class="swatch sw-none"></i>未制覇</span>
@@ -200,6 +201,12 @@
   </div>
   <input type="file" id="importFile" accept=".json,application/json" style="display:none">
   <p class="hint" id="backupStatus"></p>
+  <h2>訪問チェックの確認</h2>
+  <p class="hint">オンにすると、札所にチェックを付けたときに現在地を確認し、大きく離れているときだけ「間違いないですか？」とお聞きします。現在地は保存も送信もしません。座標が確認できた札所だけが対象です。</p>
+  <div class="chips" id="gpsBtns" role="group" aria-label="訪問チェックの現在地確認">
+    <button type="button" data-gps="off">オフ</button>
+    <button type="button" data-gps="on">オン</button>
+  </div>
   <h2>表示</h2>
   <p class="hint">文字の大きさを選べます。画面の拡大（ピンチ）も使えます。</p>
   <div class="chips" id="fontSizeBtns" role="group" aria-label="文字サイズ">
@@ -248,6 +255,7 @@
 
 <script src="courses.js"></script>
 <script src="pref-paths.js"></script>
+<script src="station-coords.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '2.0';
-const APP_VERSION_CODE = 11;
+const APP_VERSION = '2.1';
+const APP_VERSION_CODE = 12;
 // フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
 const HELP_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html';
@@ -11,6 +11,8 @@ const LS_GUIDE = 'shichifukujin-guide-seen-v1';
 const LS_BADGES = 'shichifukujin-badges-v1';
 const LS_LAST = 'shichifukujin-last-course-v1';
 const LS_FONT = 'shichifukujin-font-size-v1';
+const LS_GPS = 'shichifukujin-gps-check-v1'; // 'on' / 'off'（設定だけ。現在地は保存しない）
+const LS_GPS_EXPLAINED = 'shichifukujin-gps-explained-v1';
 const DATE_UNSET = '日付未設定';
 
 const GODS = [
@@ -141,6 +143,23 @@ function partialFill(ratio) {
   const rgb = from.map((v, i) => Math.round(v + (to[i] - v) * ratio));
   return 'rgb(' + rgb.join(',') + ')';
 }
+// 県名は県の中心（PREF_MARK_POS）のやや上に置き、🏅・？はその下。
+// 小さい県が集まる所は隣県の県名と被らないよう個別にずらす（中心からは大きく離さない）。
+const PREF_LABEL_OFFSET = {
+  '宮城県': [14, -10], '山形県': [-12, 8],
+  '栃木県': [8, -12], '群馬県': [-6, 4], '埼玉県': [-8, -14],
+  '東京都': [24, -14], '神奈川県': [-14, 26], '山梨県': [-14, -10], '千葉県': [12, -4],
+  '福井県': [-10, -8], '岐阜県': [10, 6],
+  '滋賀県': [16, -18], '京都府': [-12, 2], '兵庫県': [-20, -6],
+  '奈良県': [0, -16], '三重県': [24, 28], '大阪府': [-34, 6], '和歌山県': [10, 8],
+  '香川県': [-8, -12], '徳島県': [10, 8], '愛媛県': [-16, -8], '高知県': [14, 10],
+  '佐賀県': [24, -20], '長崎県': [-24, 14], '熊本県': [-10, 8], '大分県': [12, -10],
+};
+function prefLabelPos(pref) {
+  const [x, y] = PREF_MARK_POS[pref] || PREF_POS[pref];
+  const [dx, dy] = PREF_LABEL_OFFSET[pref] || [0, 0];
+  return [x + dx, y - 12 + dy];
+}
 function renderMap() {
   const counts = {};       // 収録判定用（札所確認中コースも含む）
   const confirmedCounts = {}; // 金色判定用（確認済みだけ）
@@ -155,7 +174,7 @@ function renderMap() {
   // 都道府県そのものの色で進み具合を見せる（円やピンは使わない）。
   // 未収録=薄灰、未制覇=通常色、一部制覇=橙（濃いほど多い）、
   // 県内すべて制覇だけ=濃い金色＋🏅、確認中だけの県=灰色＋？。
-  const shapes = [], marks = [];
+  const shapes = [], labels = [], markers = [];
   for (const pref of Object.keys(PREF_POS)) {
     const n = counts[pref] || 0;
     const bn = badgeCounts[pref] || 0;
@@ -184,15 +203,17 @@ function renderMap() {
       (selectedPref === pref
         ? '<path class="pref-selected-outline" d="' + d + '"></path>' : '') +
       '</g>');
-    const [x, y] = PREF_MARK_POS[pref] || PREF_POS[pref];
+    const [lx, ly] = prefLabelPos(pref);
     const marker = complete ? '🏅' : confirmingOnly ? '？' : '';
-    marks.push('<g class="pref-mark" data-pref="' + pref + '">' +
-      (marker ? '<text' + (confirmingOnly ? ' class="confirming-mark"' : '') +
-        ' x="' + x + '" y="' + (y + 22) + '">' + marker + '</text>' : '') +
-      '<text class="pref-name" x="' + x + '" y="' + (y + 68) + '">' + pref + '</text></g>');
+    labels.push('<g class="pref-mark" data-pref="' + pref + '">' +
+      '<text class="pref-name" x="' + lx + '" y="' + ly + '">' + pref + '</text></g>');
+    if (marker) markers.push('<text class="pref-marker' +
+      (confirmingOnly ? ' confirming-mark' : '') + '" data-pref="' + pref +
+      '" x="' + lx + '" y="' + (ly + 50) + '">' + marker + '</text>');
   }
   $('#prefShapes').innerHTML = shapes.join('');
-  $('#prefMarks').innerHTML = marks.join('');
+  $('#prefMarks').innerHTML = labels.join('');
+  $('#prefMarkers').innerHTML = markers.join('');
   $('#regionLabel').textContent = selectedPref ? selectedPref + 'のコースを表示中' : '全国を表示中';
   const selBadges = selectedPref ? (badgeCounts[selectedPref] || 0) : 0;
   const selConfirmed = selectedPref ? (confirmedCounts[selectedPref] || 0) : 0;
@@ -627,6 +648,77 @@ function renderRouteBox(c) {
     : '未訪問の札所はありません。全部回っています🎉';
   $('#btnNavi').disabled = !order.length;
 }
+// ---- 訪問チェック時の現在地確認（任意機能） ----
+// 座標が確認できた札所だけ対象。現在地・距離は保存も送信もしない。
+// 許可なし・座標なし・取得失敗・精度不良のときは通常どおり記録する。
+function gpsCheckEnabled() { return localStorage.getItem(LS_GPS) === 'on'; }
+function stationCoord(course, stationName) {
+  return (typeof STATION_COORDS !== 'undefined' &&
+    STATION_COORDS[visitKey(course.name, stationName)]) || null;
+}
+function distanceMeters(lat1, lon1, lat2, lon2) {
+  const rad = (d) => d * Math.PI / 180;
+  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+// 精度誤差を差し引いても1km以上離れているときだけ確認する
+function farFromStation(coord, lat, lon, accuracy) {
+  if (!coord || !isFinite(lat) || !isFinite(lon)) return null;
+  if (accuracy && accuracy > 1000) return null; // 精度不良は通常記録
+  const dist = distanceMeters(coord[0], coord[1], lat, lon);
+  return dist - (accuracy || 0) >= 1000 ? dist : null;
+}
+let gpsPending = null; // { course, stationName, key, chk, timer }
+function finishGpsCheck(record) {
+  const pending = gpsPending;
+  if (!pending) return;
+  gpsPending = null;
+  clearTimeout(pending.timer);
+  pending.chk.disabled = false;
+  if (record) {
+    visits[pending.key] = visits[pending.key] || todayStr();
+    saveVisits();
+    afterVisitChange(pending.course);
+  } else {
+    pending.chk.checked = false;
+    renderDetail();
+  }
+}
+window.__onLocation = (lat, lon, accuracy) => {
+  if (!gpsPending) return;
+  const coord = stationCoord(gpsPending.course, gpsPending.stationName);
+  const dist = farFromStation(coord, lat, lon, accuracy);
+  if (dist === null) { finishGpsCheck(true); return; }
+  const km = dist >= 10000 ? Math.round(dist / 1000) : Math.round(dist / 100) / 10;
+  const ok = confirm(gpsPending.stationName + 'から約' + km +
+    'km離れているようです。間違いないですか？');
+  finishGpsCheck(ok);
+};
+window.__onLocationError = () => finishGpsCheck(true);
+function checkVisitWithGps(course, stationName, chk) {
+  const coord = stationCoord(course, stationName);
+  if (!gpsCheckEnabled() || !coord ||
+      !(window.AndroidLocation && window.AndroidLocation.requestLocation)) {
+    return false; // 通常記録に任せる
+  }
+  gpsPending = {
+    course, stationName, chk,
+    key: visitKey(course.name, stationName),
+    timer: setTimeout(() => finishGpsCheck(true), 10000),
+  };
+  chk.disabled = true;
+  showToast('現在地を確認しています…');
+  try { window.AndroidLocation.requestLocation(); }
+  catch (e) { finishGpsCheck(true); }
+  return true;
+}
+function applyGpsSetting(on) {
+  localStorage.setItem(LS_GPS, on ? 'on' : 'off');
+  for (const b of document.querySelectorAll('#gpsBtns button'))
+    b.classList.toggle('active', (b.dataset.gps === 'on') === on);
+}
 function renderDetail() {
   const c = currentCourse;
   $('#detailTitle').textContent = c.name;
@@ -667,6 +759,7 @@ function renderDetail() {
     chk.addEventListener('change', () => {
       const key = visitKey(c.name, chk.dataset.station);
       if (chk.checked) {
+        if (checkVisitWithGps(c, chk.dataset.station, chk)) return;
         visits[key] = visits[key] || todayStr();
         saveVisits();
         afterVisitChange(c);
@@ -895,6 +988,26 @@ function init() {
   for (const b of document.querySelectorAll('#fontSizeBtns button'))
     b.addEventListener('click', () => applyFontSize(b.dataset.font));
   applyFontSize(localStorage.getItem(LS_FONT) || 'standard');
+  for (const b of document.querySelectorAll('#gpsBtns button'))
+    b.addEventListener('click', () => {
+      if (b.dataset.gps !== 'on') { applyGpsSetting(false); return; }
+      if (!localStorage.getItem(LS_GPS_EXPLAINED)) {
+        const ok = confirm(
+          '訪問チェックのときに現在地を確認し、札所から大きく離れているときだけ' +
+          '「間違いないですか？」とお聞きします。\n\n' +
+          '現在地はその場の確認だけに使い、保存も送信もしません。' +
+          '位置情報の許可が必要です。よろしいですか？');
+        if (!ok) return;
+        localStorage.setItem(LS_GPS_EXPLAINED, '1');
+      }
+      applyGpsSetting(true);
+      // 権限要求はここで一度だけ（結果は問わず、許可なしでも通常記録になる）
+      if (window.AndroidLocation && window.AndroidLocation.requestLocation) {
+        window.__gpsPermissionProbe = true;
+        try { window.AndroidLocation.requestLocation(); } catch (e) { /* 通常記録 */ }
+      }
+    });
+  applyGpsSetting(gpsCheckEnabled());
   $('#settingsVersion').textContent = APP_VERSION;
   $('#coverageNote').textContent = coverageNote();
   backfillBadges();
