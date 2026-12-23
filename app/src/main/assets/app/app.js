@@ -1,12 +1,17 @@
 'use strict';
-const APP_VERSION = '1.7';
-const APP_VERSION_CODE = 8;
+const APP_VERSION = '1.8';
+const APP_VERSION_CODE = 9;
 // フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
+const HELP_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html';
+const PRIVACY_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/privacy-policy.html';
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=jp.k3286.shichifukujinmeguri';
 const LS_VISITS = 'shichifukujin-visits-v1';
 const LS_GUIDE = 'shichifukujin-guide-seen-v1';
 const LS_BADGES = 'shichifukujin-badges-v1';
+const LS_LAST = 'shichifukujin-last-course-v1';
+const LS_FONT = 'shichifukujin-font-size-v1';
+const DATE_UNSET = '日付未設定';
 
 const GODS = [
   { name: '恵比寿', benefit: '商売繁盛・大漁豊作', desc: '七福神の中で唯一、日本生まれの神様。釣り竿と鯛を持ち、商売繁盛や大漁のご利益で知られます。' },
@@ -25,6 +30,27 @@ BENEFIT['大国神'] = BENEFIT['大黒天'];
 BENEFIT['寿老神'] = BENEFIT['寿老人'];
 BENEFIT['弁才天'] = BENEFIT['弁財天'];
 BENEFIT['布袋'] = BENEFIT['布袋尊'];
+BENEFIT['恵比寿神'] = BENEFIT['恵比寿'];
+BENEFIT['恵比須神'] = BENEFIT['恵比寿'];
+BENEFIT['恵比須天'] = BENEFIT['恵比寿'];
+BENEFIT['恵美寿'] = BENEFIT['恵比寿'];
+BENEFIT['男弁財天'] = BENEFIT['弁財天'];
+BENEFIT['吉祥天'] = '美・幸福・財運';
+BENEFIT['宝船'] = '財運・幸福';
+BENEFIT['蓬莱船'] = '財運・幸福';
+BENEFIT['達磨大師'] = '厄除け・開運';
+BENEFIT['愛染明王'] = '良縁';
+BENEFIT['不動明王'] = '厄除け・勝運';
+BENEFIT['楊貴妃観音'] = '美・良縁';
+BENEFIT['南極福神'] = '長寿';
+BENEFIT['総鎮護社'] = '地域守護';
+BENEFIT['三輪明神'] = '縁結び・商売繁盛';
+BENEFIT['七福神'] = '七つの福';
+// 複合表記（例: 恵比寿・大黒天）にも対応してご利益を寄せる
+function benefitFor(god) {
+  const parts = String(god).split('・').map((g) => BENEFIT[g.trim()]).filter(Boolean);
+  return [...new Set(parts)].join('／');
+}
 
 const $ = (s) => document.querySelector(s);
 let visits = loadVisits();
@@ -32,7 +58,12 @@ let badges = loadBadges();
 let currentCourse = null;
 let selectedPref = '';
 let startStation = '';
-let routeMode = 'official'; // official | reverse | unvisited
+let routeMode = 'official'; // official | reverse | unvisited | unvisitedOnly
+let listFilter = 'all'; // all | doing | todo | done
+let badgeFilter = 'all'; // all | earned
+let nearbyPrefs = null; // 近くのコース表示中の県リスト
+let listScrollY = 0;
+let undoSnapshot = null;
 
 function loadVisits() {
   try { return JSON.parse(localStorage.getItem(LS_VISITS) || '{}'); }
@@ -51,37 +82,76 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+// 同じ札所に複数柱が祀られている場合は1行にまとめ、1回の訪問で全部回ったことにする。
+// 記録キーは札所名のままなので、既存の記録はそのまま引き継がれる。
+function groupedStations(course) {
+  const groups = [];
+  const byName = {};
+  for (const [name, god] of course.stations) {
+    if (!byName[name]) { byName[name] = { name, gods: [] }; groups.push(byName[name]); }
+    if (!byName[name].gods.includes(god)) byName[name].gods.push(god);
+  }
+  return groups;
+}
+function isConfirmed(course) { return course.stations.length > 0; }
+function confirmedCourses() { return COURSES.filter(isConfirmed); }
 function courseProgress(course) {
-  const done = course.stations.filter(([name]) => visits[visitKey(course.name, name)]).length;
-  return { done, total: course.stations.length };
+  const groups = groupedStations(course);
+  const done = groups.filter((g) => visits[visitKey(course.name, g.name)]).length;
+  return { done, total: groups.length };
 }
 function openExternal(url) {
+  if (navigator.onLine === false &&
+      !confirm('オフラインのようです。リンク先を開けないかもしれませんが、開きますか？')) return;
   if (window.AndroidLink && window.AndroidLink.open) window.AndroidLink.open(url);
   else window.open(url, '_blank');
 }
+let toastTimer = null;
+function showToast(msg, undo) {
+  const bar = $('#toast');
+  $('#toastMsg').textContent = msg;
+  $('#toastUndo').hidden = !undo;
+  undoSnapshot = undo || null;
+  bar.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { bar.hidden = true; undoSnapshot = null; }, 7000);
+}
 function mapUrl(course, stationName) {
-  const q = encodeURIComponent(stationName + ' ' + course.area);
+  const prefs = coursePrefs(course).join(' ');
+  const q = encodeURIComponent(stationName + ' ' + prefs + ' ' + course.area);
   return 'https://www.google.com/maps/search/?api=1&query=' + q;
 }
 
 
 
 const PREF_POS = {"北海道": [1573.5, 427.5], "青森県": [1392.5, 897.0], "岩手県": [1512.0, 1044.0], "宮城県": [1470.5, 1237.5], "秋田県": [1385.0, 1030.5], "山形県": [1380.0, 1235.0], "福島県": [1427.5, 1419.5], "茨城県": [1470.5, 1611.0], "栃木県": [1392.5, 1558.5], "群馬県": [1265.0, 1597.5], "埼玉県": [1330.5, 1660.5], "千葉県": [1551.5, 1772.5], "東京都": [1462.0, 1915.5], "神奈川県": [1352.0, 1908.5], "新潟県": [1226.5, 1476.5], "富山県": [1034.5, 1603.0], "石川県": [900.5, 1561.0], "福井県": [930.0, 1716.0], "山梨県": [1240.0, 1733.0], "長野県": [1160.5, 1667.0], "岐阜県": [1032.5, 1751.0], "静岡県": [1179.5, 1851.0], "愛知県": [1064.0, 1851.0], "三重県": [966.0, 1957.0], "滋賀県": [916.5, 1843.5], "京都府": [796.0, 1683.5], "大阪府": [802.5, 2157.5], "兵庫県": [754.0, 1886.5], "奈良県": [995.5, 2096.5], "和歌山県": [903.0, 2217.5], "鳥取県": [613.5, 1761.5], "島根県": [361.0, 1851.5], "岡山県": [614.5, 1919.0], "広島県": [482.5, 1986.5], "山口県": [318.5, 2045.0], "徳島県": [689.5, 2066.5], "香川県": [709.5, 1976.0], "愛媛県": [439.0, 2324.5], "高知県": [615.5, 2234.0], "福岡県": [219.0, 2146.5], "佐賀県": [99.0, 2097.0], "長崎県": [82.5, 2380.0], "熊本県": [242.0, 2268.0], "大分県": [332.5, 2233.0], "宮崎県": [309.5, 2318.5], "鹿児島県": [196.0, 2427.5], "沖縄県": [1732.0, 2323.5]};
+// 収録範囲の表示（設定画面）。コース追加時に自動で追随する
+function coverageNote() {
+  const prefs = new Set();
+  for (const c of COURSES) for (const pref of coursePrefs(c)) prefs.add(pref);
+  return '現在' + prefs.size + '都道府県・' + COURSES.length +
+    'コースを収録しています。未収録の県は今後の更新で追加予定です。';
+}
 function coursePrefs(course) {
   return Object.keys(PREF_POS).filter((p) => course.area.includes(p));
 }
 function renderMap() {
-  const counts = {};
+  const counts = {};       // ピン表示用（札所確認中コースも含む）
+  const confirmedCounts = {}; // 金色判定用（確認済みだけ）
   const badgeCounts = {};
   for (const c of COURSES) for (const p of coursePrefs(c)) {
     counts[p] = (counts[p] || 0) + 1;
-    if (hasBadge(c)) badgeCounts[p] = (badgeCounts[p] || 0) + 1;
+    if (isConfirmed(c)) {
+      confirmedCounts[p] = (confirmedCounts[p] || 0) + 1;
+      if (hasBadge(c)) badgeCounts[p] = (badgeCounts[p] || 0) + 1;
+    }
   }
   $('#prefPins').innerHTML = Object.entries(PREF_POS).map(([pref, [x, y]]) => {
     const n = counts[pref] || 0;
     const bn = badgeCounts[pref] || 0;
-    const ratio = n ? bn / n : 0;
-    const complete = n > 0 && bn === n;
+    const cn = confirmedCounts[pref] || 0;
+    const ratio = cn ? bn / cn : 0;
+    const complete = cn > 0 && bn === cn;
     // 県の色: 未制覇=薄赤、一部制覇=制覇割合に応じて濃いオレンジ、全制覇=金色
     const fill = complete ? 'rgba(245,158,11,.92)'
       : bn ? 'rgba(245,158,11,' + (0.35 + 0.45 * ratio).toFixed(2) + ')'
@@ -90,18 +160,19 @@ function renderMap() {
       (complete ? ' pref-complete' : '') +
       (selectedPref === pref ? ' selected' : '') + '" data-pref="' + pref +
       '" data-ratio="' + ratio.toFixed(2) + '">' +
+      '<circle class="hit" cx="' + x + '" cy="' + y + '" r="135"></circle>' +
       '<circle cx="' + x + '" cy="' + y + '" r="72"' +
       (fill ? ' style="fill:' + fill + '"' : '') + '></circle>' +
       (bn ? '<text x="' + x + '" y="' + (y + 22) + '">🏅</text>'
-          : (n ? '<text x="' + x + '" y="' + (y + 22) + '">📍</text>' : '')) + '</g>';
+          : (n ? '<text x="' + x + '" y="' + (y + 22) + '">📍</text>' : '')) +
+      '<text class="pref-name" x="' + x + '" y="' + (y + 118) + '">' + pref + '</text></g>';
   }).join('');
-  for (const g of document.querySelectorAll('#prefPins .pref'))
-    g.addEventListener('click', () => selectPref(g.dataset.pref));
+  // タップ位置から一番近い県を選ぶ（当たり判定が重なっても誤選択しない）
   $('#regionLabel').textContent = selectedPref ? selectedPref + 'のコースを表示中' : '全国を表示中';
   const selBadges = selectedPref ? (badgeCounts[selectedPref] || 0) : 0;
-  $('#mapBadgeInfo').textContent = '🏅 制覇バッジ ' + badgeCount() + ' / ' + COURSES.length + ' 個' +
-    (selectedPref ? '（' + selectedPref + 'では ' + selBadges + ' / ' + (counts[selectedPref] || 0) + ' コース制覇' +
-      (counts[selectedPref] && selBadges === counts[selectedPref] ? '・県内すべて制覇🏅' : '') + '）' : '');
+  $('#mapBadgeInfo').textContent = '🏅 制覇バッジ ' + badgeCount() + ' / ' + confirmedCourses().length + ' 個' +
+    (selectedPref ? '（' + selectedPref + 'では ' + selBadges + ' / ' + (confirmedCounts[selectedPref] || 0) + ' コース制覇' +
+      (confirmedCounts[selectedPref] && selBadges === confirmedCounts[selectedPref] ? '・県内すべて制覇🏅' : '') + '）' : '');
 }
 const MAP_FULL = [0, 0, 2090, 2600];
 let mapView = MAP_FULL.slice();
@@ -119,6 +190,7 @@ function zoomMapTo(target) {
   requestAnimationFrame(step);
 }
 function zoomToPref(pref) {
+  $('#japanMap').classList.toggle('zoomed', !!pref);
   if (!pref || !PREF_POS[pref]) { zoomMapTo(MAP_FULL); return; }
   const [x, y] = PREF_POS[pref];
   const w = 760, h = 760;
@@ -126,42 +198,100 @@ function zoomToPref(pref) {
   const vy = Math.max(0, Math.min(MAP_FULL[3] - h, y - h / 2));
   zoomMapTo([vx, vy, w, h]);
 }
+function prefCourseCount(pref) {
+  return COURSES.filter((c) => coursePrefs(c).includes(pref)).length;
+}
 function selectPref(pref) {
+  const msg = $('#mapMessage');
+  if (pref && selectedPref !== pref && prefCourseCount(pref) === 0) {
+    msg.textContent = pref + 'は、まだ収録していません。今後の更新で追加予定です。';
+    msg.hidden = false;
+    zoomToPref(pref);
+    return;
+  }
+  msg.hidden = true;
+  nearbyPrefs = null;
   selectedPref = selectedPref === pref ? '' : pref;
   renderMap();
   renderCourseList();
   zoomToPref(selectedPref);
 }
+// 地方ボタン（地図を地方単位で拡大して狙いやすくする）
+const REGIONS = [
+  ['北海道・東北', '宮城県'], ['関東', '東京都'], ['中部', '愛知県'],
+  ['近畿', '大阪府'], ['中国・四国', '広島県'], ['九州・沖縄', '福岡県'],
+];
+function renderRegionBtns() {
+  $('#regionBtns').innerHTML = REGIONS.map(([label, pref]) =>
+    '<button type="button" data-region="' + pref + '">' + label + '</button>').join('');
+  for (const b of document.querySelectorAll('#regionBtns button'))
+    b.addEventListener('click', () => {
+      $('#mapMessage').hidden = true;
+      zoomToPref(b.dataset.region);
+    });
+}
 
 // ---- コース一覧 ----
+function courseState(c) {
+  if (!isConfirmed(c)) return 'todo';
+  if (hasBadge(c)) return 'done';
+  return courseProgress(c).done > 0 ? 'doing' : 'todo';
+}
+// 県を選ぶと、その県と地図上で近い県のコースを表示（位置情報権限は使わない）
+function nearbyPrefList(pref) {
+  const [x, y] = PREF_POS[pref];
+  return Object.keys(PREF_POS)
+    .map((p) => [p, Math.hypot(PREF_POS[p][0] - x, PREF_POS[p][1] - y)])
+    .sort((a, b) => a[1] - b[1]).slice(0, 6).map(([p]) => p);
+}
+function renderContinue() {
+  const btn = $('#btnContinue');
+  const name = localStorage.getItem(LS_LAST);
+  const c = COURSES.find((x) => x.name === name);
+  if (!c) { btn.hidden = true; return; }
+  const p = courseProgress(c);
+  btn.textContent = '▶ 続きから：' + c.name +
+    (p.total ? '（' + p.done + ' / ' + p.total + ' か所）' : '（札所は確認中）');
+  btn.hidden = false;
+}
 function renderCourseList() {
   const kw = $('#search').value.trim();
   const list = COURSES.filter((c) =>
-    (!selectedPref || coursePrefs(c).includes(selectedPref)) &&
+    (nearbyPrefs ? coursePrefs(c).some((p) => nearbyPrefs.includes(p))
+      : (!selectedPref || coursePrefs(c).includes(selectedPref))) &&
+    (listFilter === 'all' || courseState(c) === listFilter) &&
     (!kw || c.name.includes(kw) || c.area.includes(kw) ||
     c.stations.some(([n]) => n.includes(kw)) || (c.note || '').includes(kw)));
   $('#courseCount').textContent =
-    '収録コース ' + COURSES.length + ' 件' + (kw ? '（検索結果 ' + list.length + ' 件）' : '');
+    '収録コース ' + COURSES.length + ' 件' +
+    (nearbyPrefs ? '（近くのコース ' + list.length + ' 件）'
+      : (kw || listFilter !== 'all' ? '（絞り込み結果 ' + list.length + ' 件）' : ''));
   $('#listEmpty').hidden = list.length > 0;
   $('#courseList').innerHTML = list.map((c) => {
     const p = courseProgress(c);
-    const pct = Math.round((p.done / p.total) * 100);
+    const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
     return '<button type="button" class="course-item" data-course="' + esc(c.name) + '">' +
       '<span class="meta"><span class="name">' + (hasBadge(c) ? '🏅 ' : '') + esc(c.name) + '</span>' +
-      '<span class="area" style="display:block">' + esc(c.area) + '・札所' + p.total + 'か所</span></span>' +
+      '<span class="area" style="display:block">' + esc(c.area) +
+      (p.total ? '・札所' + p.total + 'か所' : '・札所は確認中') + '</span></span>' +
       '<span class="prog">' + (hasBadge(c) ? '制覇' : (p.done ? p.done + '/' + p.total + '（' + pct + '%）' : '')) + '</span>' +
       '<span class="chev">›</span></button>';
   }).join('');
   for (const btn of document.querySelectorAll('.course-item')) {
     btn.addEventListener('click', () => openCourse(btn.dataset.course));
   }
+  renderContinue();
 }
 
 // ---- コース詳細 ----
 function openCourse(name) {
-  currentCourse = COURSES.find((c) => c.name === name);
-  if (!currentCourse) return;
-  startStation = currentCourse.stations.length ? currentCourse.stations[0][0] : '';
+  const found = COURSES.find((c) => c.name === name);
+  if (!found) return;
+  if (!currentCourse) listScrollY = window.scrollY;
+  currentCourse = found;
+  localStorage.setItem(LS_LAST, name);
+  const groups = groupedStations(currentCourse);
+  startStation = groups.length ? groups[0].name : '';
   routeMode = 'official';
   $('#courseListView').hidden = true;
   $('#courseDetailView').hidden = false;
@@ -173,7 +303,7 @@ function closeCourse() {
   $('#courseDetailView').hidden = true;
   $('#courseListView').hidden = false;
   renderCourseList();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, listScrollY);
 }
 
 
@@ -184,12 +314,13 @@ function loadBadges() {
 }
 function saveBadges() { localStorage.setItem(LS_BADGES, JSON.stringify(badges)); }
 function hasBadge(course) { return !!badges[course.name]; }
-function badgeCount() { return COURSES.filter((c) => hasBadge(c)).length; }
+function badgeCount() { return confirmedCourses().filter((c) => hasBadge(c)).length; }
 // 全札所チェック済みならバッジを授与する（一度獲得したら保持）。新規獲得なら true
 function awardBadgeIfComplete(course) {
   const p = courseProgress(course);
   if (!p.total || p.done < p.total || hasBadge(course)) return false;
-  const dates = course.stations.map(([n]) => visits[visitKey(course.name, n)]).filter(Boolean).sort();
+  const dates = groupedStations(course).map((g) => visits[visitKey(course.name, g.name)])
+    .filter((d) => d && d !== DATE_UNSET).sort();
   badges[course.name] = dates.length ? dates[dates.length - 1] : todayStr();
   saveBadges();
   return true;
@@ -212,10 +343,12 @@ function badgeMedalHtml(course, earned) {
     '<span class="medal-inner">福</span></div>';
 }
 function renderBadges() {
-  const earned = COURSES.filter((c) => hasBadge(c));
-  const rest = COURSES.filter((c) => !hasBadge(c));
-  $('#badgeCount').textContent = '獲得バッジ ' + earned.length + ' / ' + COURSES.length + ' 個';
-  $('#badgeGrid').innerHTML = earned.concat(rest).map((c) => {
+  const earned = confirmedCourses().filter((c) => hasBadge(c));
+  const rest = confirmedCourses().filter((c) => !hasBadge(c));
+  $('#badgeCount').textContent = '獲得バッジ ' + earned.length + ' / ' + confirmedCourses().length + ' 個';
+  const shown = badgeFilter === 'earned' ? earned : earned.concat(rest);
+  $('#badgeEmpty').hidden = shown.length > 0;
+  $('#badgeGrid').innerHTML = shown.map((c) => {
     const got = hasBadge(c);
     return '<button type="button" class="badge-card' + (got ? ' earned' : ' unearned') +
       '" data-course="' + esc(c.name) + '">' + badgeMedalHtml(c, got) +
@@ -252,30 +385,34 @@ const ROUTES = [
   ['official', '公式順で回る'],
   ['reverse', '逆回り'],
   ['unvisited', 'まだ行ってない所を先に'],
+  ['unvisitedOnly', '未訪問だけ回る'],
 ];
 function orderedStations(c) {
-  const list = c.stations.slice();
+  const list = groupedStations(c);
   if (!list.length) return list;
-  const idx = Math.max(0, list.findIndex(([n]) => n === startStation));
+  const idx = Math.max(0, list.findIndex((g) => g.name === startStation));
+  const visited = (g) => !!visits[visitKey(c.name, g.name)];
   if (routeMode === 'reverse') {
     const rev = list.slice().reverse();
-    const ri = rev.findIndex(([n]) => n === list[idx][0]);
+    const ri = rev.findIndex((g) => g.name === list[idx].name);
     return rev.slice(ri).concat(rev.slice(0, ri));
   }
   const rotated = list.slice(idx).concat(list.slice(0, idx));
   if (routeMode === 'unvisited') {
     const [first, ...rest] = rotated;
-    return [first,
-      ...rest.filter(([n]) => !visits[visitKey(c.name, n)]),
-      ...rest.filter(([n]) => visits[visitKey(c.name, n)])];
+    return [first, ...rest.filter((g) => !visited(g)), ...rest.filter(visited)];
   }
+  if (routeMode === 'unvisitedOnly') return rotated.filter((g) => !visited(g));
   return rotated;
 }
 
 function naviUrl(c) {
-  const names = orderedStations(c).map(([n]) => n + ' ' + c.area);
-  if (names.length < 2) return '';
+  const prefs = coursePrefs(c).join(' ');
+  const names = orderedStations(c).map((g) => g.name + ' ' + prefs + ' ' + c.area);
+  if (names.length < 1) return '';
   const enc = encodeURIComponent;
+  if (names.length === 1)
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + enc(names[0]) + '&travelmode=walking';
   const waypoints = names.slice(1, -1).map(enc).join('|');
   return 'https://www.google.com/maps/dir/?api=1' +
     '&origin=' + enc(names[0]) +
@@ -285,25 +422,29 @@ function naviUrl(c) {
 }
 function renderRouteBox(c) {
   const box = $('#routeBox');
-  box.hidden = !c.stations.length;
-  if (!c.stations.length) return;
-  if (!c.stations.some(([n]) => n === startStation)) startStation = c.stations[0][0];
-  $('#startSelect').innerHTML = c.stations.map(([n, g]) =>
-    '<option value="' + esc(n) + '"' + (n === startStation ? ' selected' : '') + '>' +
-    esc(n) + '（' + esc(g) + '）</option>').join('');
+  const groups = groupedStations(c);
+  box.hidden = !groups.length;
+  if (!groups.length) return;
+  if (!groups.some((g) => g.name === startStation)) startStation = groups[0].name;
+  $('#startSelect').innerHTML = groups.map((g) =>
+    '<option value="' + esc(g.name) + '"' + (g.name === startStation ? ' selected' : '') + '>' +
+    esc(g.name) + '（' + esc(g.gods.join('・')) + '）</option>').join('');
   $('#routeBtns').innerHTML = ROUTES.map(([mode, label]) =>
     '<button type="button" data-route="' + mode + '"' +
     (mode === routeMode ? ' class="active"' : '') + '>' + label + '</button>').join('');
   for (const b of document.querySelectorAll('#routeBtns button'))
     b.addEventListener('click', () => { routeMode = b.dataset.route; renderDetail(); });
-  const order = orderedStations(c).map(([n]) => n);
-  $('#routeHint').textContent = '順路：' + order.join(' → ');
+  const order = orderedStations(c).map((g) => g.name);
+  $('#routeHint').textContent = order.length
+    ? '順路：' + order.join(' → ') + '（距離や所要時間はGoogleマップで確認できます）'
+    : '未訪問の札所はありません。全部回っています🎉';
+  $('#btnNavi').disabled = !order.length;
 }
 function renderDetail() {
   const c = currentCourse;
   $('#detailTitle').textContent = c.name;
   $('#detailMeta').textContent = c.area +
-    (c.stations.length ? '・札所' + c.stations.length + 'か所' : '・札所は確認中');
+    (c.stations.length ? '・札所' + groupedStations(c).length + 'か所' : '・札所は確認中');
   $('#detailNote').textContent = c.note || '';
   $('#detailNote').hidden = !c.note;
   const p = courseProgress(c);
@@ -318,35 +459,53 @@ function renderDetail() {
   if (hasBadge(c)) db.innerHTML = badgeMedalHtml(c, true) +
     '<span>🏅 制覇バッジ獲得済み（' + esc(badges[c.name]) + '）</span>';
   renderRouteBox(c);
-  $('#stationList').innerHTML = orderedStations(c).map(([name, god], i) => {
-    const v = visits[visitKey(c.name, name)];
-    const benefit = BENEFIT[god] || '';
+  $('#stationList').innerHTML = orderedStations(c).map((g, i) => {
+    const v = visits[visitKey(c.name, g.name)];
+    const benefit = benefitFor(g.gods.join('・'));
     return '<div class="station-item' + (v ? ' done' : '') + '">' +
       '<span class="order">' + (i + 1) + '</span>' +
-      '<input type="checkbox" class="visit-check" data-station="' + esc(name) + '"' +
-      (v ? ' checked' : '') + ' aria-label="' + esc(name) + 'に行った">' +
-      '<div class="meta"><div class="name">' + esc(name) + '</div>' +
-      '<div class="god">' + esc(god) + '</div>' +
-      (benefit ? '<div class="benefit">ご利益：' + esc(benefit) + '</div>' : '') + '</div>' +
-      '<input type="date" class="date visit-date" data-station="' + esc(name) + '" value="' +
-      toInputDate(v || '') + '" aria-label="' + esc(name) + 'に行った日付">' +
-      '<button type="button" class="map" data-station="' + esc(name) + '">地図</button>' +
+      '<input type="checkbox" class="visit-check" data-station="' + esc(g.name) + '"' +
+      (v ? ' checked' : '') + ' aria-label="' + esc(g.name) + 'に行った">' +
+      '<div class="meta"><div class="name">' + esc(g.name) + '</div>' +
+      '<div class="god">' + esc(g.gods.join('・')) + '</div>' +
+      (benefit ? '<div class="benefit">ご利益：' + esc(benefit) + '</div>' : '') +
+      (v === DATE_UNSET ? '<div class="benefit">日付未設定</div>' : '') + '</div>' +
+      '<input type="date" class="date visit-date" data-station="' + esc(g.name) + '" value="' +
+      toInputDate(v && v !== DATE_UNSET ? v : '') + '"' + (v ? '' : ' hidden') +
+      ' max="' + toInputDate(todayStr()) + '" aria-label="' + esc(g.name) + 'に行った日付">' +
+      '<button type="button" class="map" data-station="' + esc(g.name) + '">地図</button>' +
       '</div>';
   }).join('');
   for (const chk of document.querySelectorAll('.visit-check')) {
     chk.addEventListener('change', () => {
       const key = visitKey(c.name, chk.dataset.station);
-      if (chk.checked) visits[key] = visits[key] || todayStr();
-      else delete visits[key];
-      saveVisits();
-      afterVisitChange(c);
+      if (chk.checked) {
+        visits[key] = visits[key] || todayStr();
+        saveVisits();
+        afterVisitChange(c);
+      } else {
+        const prev = visits[key];
+        delete visits[key];
+        saveVisits();
+        afterVisitChange(c);
+        showToast(chk.dataset.station + 'のチェックを外しました', () => {
+          visits[key] = prev;
+          saveVisits();
+          afterVisitChange(c);
+        });
+      }
     });
   }
   for (const inp of document.querySelectorAll('.visit-date')) {
     inp.addEventListener('change', () => {
       const key = visitKey(c.name, inp.dataset.station);
-      const val = fromInputDate(inp.value);
-      if (val) visits[key] = val; else delete visits[key];
+      let val = fromInputDate(inp.value);
+      if (val && val > todayStr()) {
+        val = todayStr();
+        showToast('未来の日付は今日の日付に直しました');
+      }
+      // 日付を消しても記録は消さない（記録削除はチェックを外す操作だけ）
+      visits[key] = val || DATE_UNSET;
       saveVisits();
       afterVisitChange(c);
     });
@@ -391,11 +550,97 @@ function hideGuide() {
   localStorage.setItem(LS_GUIDE, '1');
 }
 
+// ---- 記録のバックアップ（書き出し・読み込み・リセット） ----
+function exportData() {
+  return JSON.stringify({
+    app: 'zenkoku-shichifukujin-meguri', version: APP_VERSION,
+    exportedAt: todayStr(), visits, badges,
+  }, null, 2);
+}
+function importData(text) {
+  const data = JSON.parse(text);
+  if (!data || typeof data.visits !== 'object' || typeof data.badges !== 'object')
+    throw new Error('形式が違います');
+  visits = data.visits || {};
+  badges = data.badges || {};
+  saveVisits(); saveBadges();
+  backfillBadges();
+  renderMap(); renderCourseList(); renderBadges();
+  if (currentCourse) renderDetail();
+}
+function applyFontSize(size) {
+  document.body.classList.toggle('font-large', size === 'large');
+  localStorage.setItem(LS_FONT, size);
+  for (const b of document.querySelectorAll('#fontSizeBtns button'))
+    b.classList.toggle('active', b.dataset.font === size);
+}
+// 戻るボタン: 案内/お祝い→閉じる、詳細→一覧、他タブ→コース、最後は終了（false）
+function handleBack() {
+  if (!$('#guide').hidden) { hideGuide(); return true; }
+  if (!$('#celebrate').hidden) { hideCelebrate(); return true; }
+  if (currentCourse) { closeCourse(); return true; }
+  if (curTab !== 'courses') { switchTab('courses'); return true; }
+  return false;
+}
+window.__handleBack = handleBack;
+
 function init() {
   for (const b of document.querySelectorAll('#tabs button'))
     b.addEventListener('click', () => switchTab(b.dataset.tab));
   $('#search').addEventListener('input', renderCourseList);
-  $('#btnAllRegions').addEventListener('click', () => { selectedPref=''; renderMap(); renderCourseList(); zoomToPref(''); });
+  for (const b of document.querySelectorAll('#filterChips button'))
+    b.addEventListener('click', () => {
+      listFilter = b.dataset.filter;
+      for (const x of document.querySelectorAll('#filterChips button'))
+        x.classList.toggle('active', x === b);
+      renderCourseList();
+    });
+  $('#btnContinue').addEventListener('click', () => {
+    const name = localStorage.getItem(LS_LAST);
+    if (name) openCourse(name);
+  });
+  $('#nearbyPref').innerHTML = Object.keys(PREF_POS).map((p) =>
+    '<option value="' + p + '">' + p + '</option>').join('');
+  $('#btnNearby').addEventListener('click', () => {
+    const pref = $('#nearbyPref').value;
+    nearbyPrefs = nearbyPrefList(pref);
+    selectedPref = '';
+    $('#btnNearbyClear').hidden = false;
+    $('#nearbyInfo').textContent = pref + 'と近隣（' + nearbyPrefs.join('・') + '）のコースを表示中です。';
+    renderMap(); renderCourseList();
+  });
+  $('#btnNearbyClear').addEventListener('click', () => {
+    nearbyPrefs = null;
+    $('#btnNearbyClear').hidden = true;
+    $('#nearbyInfo').textContent = '';
+    renderCourseList();
+  });
+  for (const b of document.querySelectorAll('#badgeFilter button'))
+    b.addEventListener('click', () => {
+      badgeFilter = b.dataset.bfilter;
+      for (const x of document.querySelectorAll('#badgeFilter button'))
+        x.classList.toggle('active', x === b);
+      renderBadges();
+    });
+  $('#toastUndo').addEventListener('click', () => {
+    if (undoSnapshot) undoSnapshot();
+    undoSnapshot = null;
+    $('#toast').hidden = true;
+  });
+  renderRegionBtns();
+  $('#japanMap').addEventListener('click', (e) => {
+    const svg = $('#japanMap');
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+    let best = '', bestDist = 1e9;
+    for (const [pref, [x, y]] of Object.entries(PREF_POS)) {
+      const d = Math.hypot(x - loc.x, y - loc.y);
+      if (d < bestDist) { bestDist = d; best = pref; }
+    }
+    if (best && bestDist < 200) selectPref(best);
+  });
+  $('#btnAllRegions').addEventListener('click', () => { selectedPref=''; nearbyPrefs=null; $('#btnNearbyClear').hidden=true; $('#nearbyInfo').textContent=''; $('#mapMessage').hidden=true; renderMap(); renderCourseList(); zoomToPref(''); });
   $('#btnBack').addEventListener('click', closeCourse);
   $('#startSelect').addEventListener('change', (e) => { startStation = e.target.value; renderDetail(); });
   $('#btnNavi').addEventListener('click', () => {
@@ -405,13 +650,61 @@ function init() {
   $('#btnCelebrateBadges').addEventListener('click', () => { hideCelebrate(); switchTab('badges'); });
   $('#btnGuide').addEventListener('click', showGuide);
   $('#btnGuideClose').addEventListener('click', hideGuide);
-  $('#btnHelp').addEventListener('click', () => {
-    const box = $('#helpBox');
-    box.hidden = !box.hidden;
+  // 設定：アプリ情報（使い方・プライバシーは外ページ、スコアシートと同じ並び）
+  for (const [id, url] of [['linkHelp', HELP_URL], ['linkPrivacy', PRIVACY_URL],
+                           ['linkFeedback', FEEDBACK_URL]])
+    $('#' + id).addEventListener('click', () => openExternal(url));
+  $('#btnCheckUpdate').addEventListener('click', () => checkForUpdate(true));
+  $('#btnExport').addEventListener('click', () => {
+    const text = exportData();
+    if (window.AndroidShare && window.AndroidShare.shareText) {
+      window.AndroidShare.shareText('全国七福神めぐり 記録バックアップ', text);
+      $('#backupStatus').textContent = '書き出しの共有画面を開きました。ファイルに保存しておくと安心です。';
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = 'shichifukujin-backup.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      $('#backupStatus').textContent = '記録を書き出しました（shichifukujin-backup.json）。';
+    }
   });
-  $('#linkFeedback').addEventListener('click', () =>
-    openExternal(FEEDBACK_URL));
-  $('#versionLine').textContent = 'バージョン ' + APP_VERSION;
+  $('#btnImport').addEventListener('click', () => $('#importFile').click());
+  $('#importFile').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    file.text().then((text) => {
+      if (!confirm('読み込むと、今の記録はファイルの内容に置き換わります。よろしいですか？')) return;
+      try {
+        importData(text);
+        $('#backupStatus').textContent = '記録を読み込みました。';
+        showToast('記録を読み込みました');
+      } catch (err) {
+        $('#backupStatus').textContent = '読み込めませんでした。書き出したファイルを選んでください。';
+      }
+    });
+    e.target.value = '';
+  });
+  $('#btnReset').addEventListener('click', () => {
+    if (!confirm('回った記録とバッジをすべて消します。よろしいですか？')) return;
+    const prevVisits = visits, prevBadges = badges;
+    visits = {}; badges = {};
+    saveVisits(); saveBadges();
+    renderMap(); renderCourseList(); renderBadges();
+    if (currentCourse) renderDetail();
+    $('#backupStatus').textContent = '記録をすべて消しました。';
+    showToast('記録をすべて消しました', () => {
+      visits = prevVisits; badges = prevBadges;
+      saveVisits(); saveBadges();
+      renderMap(); renderCourseList(); renderBadges();
+      if (currentCourse) renderDetail();
+    });
+  });
+  for (const b of document.querySelectorAll('#fontSizeBtns button'))
+    b.addEventListener('click', () => applyFontSize(b.dataset.font));
+  applyFontSize(localStorage.getItem(LS_FONT) || 'standard');
+  $('#settingsVersion').textContent = APP_VERSION;
+  $('#coverageNote').textContent = coverageNote();
   backfillBadges();
   renderMap();
   renderCourseList();
@@ -431,19 +724,36 @@ document.addEventListener('DOMContentLoaded', init);
 const UPDATE_INFO_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/version.json';
 const UPDATE_DISMISS_KEY = 'zenkoku-shichifukujin-meguri-update-dismissed';
 
-function checkForUpdate() {
-  if (!window.fetch) return Promise.resolve();
+function checkForUpdate(manual) {
+  const statusEl = document.getElementById('updateCheckStatus');
+  if (manual && statusEl) statusEl.textContent = '確認しています…';
+  if (!window.fetch) {
+    if (manual && statusEl) statusEl.textContent = '確認できませんでした。';
+    return Promise.resolve();
+  }
   return fetch(UPDATE_INFO_URL + '?t=' + Date.now(), { cache: 'no-store' })
     .then(r => r.json())
     .then(info => {
-      if (!info || typeof info.versionCode !== 'number') return;
-      if (info.versionCode <= APP_VERSION_CODE) return;
+      if (!info || typeof info.versionCode !== 'number') {
+        if (manual && statusEl) statusEl.textContent = '確認できませんでした。';
+        return;
+      }
+      if (info.versionCode <= APP_VERSION_CODE) {
+        if (manual && statusEl)
+          statusEl.textContent = '最新版です（バージョン ' + APP_VERSION + '）。';
+        return;
+      }
+      if (manual && statusEl)
+        statusEl.textContent = '新しいバージョン ' + (info.versionName || '') + ' があります。';
       let dismissed = 0;
       try { dismissed = parseInt(localStorage.getItem(UPDATE_DISMISS_KEY) || '0', 10) || 0; } catch (e) { /* ignore */ }
-      if (dismissed >= info.versionCode) return;
+      if (dismissed >= info.versionCode && !manual) return;
       showUpdateBanner(info);
     })
-    .catch(() => { /* 取得できないときは何もしない（通常どおり起動する） */ });
+    .catch(() => {
+      // 取得できないときは自動確認では何もしない（通常どおり起動する）
+      if (manual && statusEl) statusEl.textContent = '確認できませんでした。';
+    });
 }
 
 function showUpdateBanner(info) {
@@ -478,11 +788,21 @@ function showUpdateBanner(info) {
 }
 window.__update = { checkForUpdate, showUpdateBanner, UPDATE_INFO_URL, UPDATE_DISMISS_KEY };
 window.addEventListener('load', () => { setTimeout(checkForUpdate, 1500); });
+window.addEventListener('error', () => {
+  if (document.getElementById('errorBar')) return;
+  const bar = document.createElement('div');
+  bar.id = 'errorBar';
+  bar.className = 'update-banner';
+  bar.innerHTML = '<span class="update-banner-msg">表示で問題が起きました。</span>' +
+    '<button type="button" class="update-banner-btn" id="errorReload">読み直す</button>';
+  document.body.insertBefore(bar, document.body.firstChild);
+  document.getElementById('errorReload').addEventListener('click', () => location.reload());
+});
 
 // レンダーテスト用
 window.__shichifukujin = {
   state: () => ({
-    courses: COURSES.length,
+    courses: COURSES.length, confirmed: confirmedCourses().length,
     current: currentCourse ? currentCourse.name : null,
     visits: Object.keys(visits).length,
     pref: selectedPref,
@@ -492,6 +812,6 @@ window.__shichifukujin = {
     start: startStation,
     tab: curTab,
     banner: AD_TABS.includes(curTab),
-    version: APP_VERSION, versionCode: APP_VERSION_CODE, feedbackUrl: FEEDBACK_URL,
+    version: APP_VERSION, versionCode: APP_VERSION_CODE, feedbackUrl: FEEDBACK_URL, helpUrl: HELP_URL, privacyUrl: PRIVACY_URL, coverage: coverageNote(), filter: listFilter, nearby: nearbyPrefs,
   }),
 };

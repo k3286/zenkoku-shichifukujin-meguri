@@ -10,6 +10,11 @@ import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient.FileChooserParams
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -30,6 +35,8 @@ class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private var bannerAd: BannerAd? = null
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var mainFrameErrorReloaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +57,23 @@ class MainActivity : Activity() {
             }
             rootView.requestApplyInsets()
         }
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            // WebView描画プロセスが落ちたら読み直して復旧する（記録はlocalStorageに残る）
+            override fun onRenderProcessGone(
+                view: WebView?, detail: RenderProcessGoneDetail?
+            ): Boolean {
+                view?.loadUrl("file:///android_asset/app/index.html")
+                return true
+            }
+            override fun onReceivedError(
+                view: WebView?, request: WebResourceRequest?, error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true && !mainFrameErrorReloaded) {
+                    mainFrameErrorReloaded = true
+                    view?.loadUrl("file:///android_asset/app/index.html")
+                }
+            }
+        }
         // JavaScript の confirm()/alert() を Android のダイアログで表示する。
         webView.webChromeClient = object : WebChromeClient() {
             override fun onJsConfirm(
@@ -63,6 +86,27 @@ class MainActivity : Activity() {
                     .setOnCancelListener { result?.cancel() }
                     .show()
                 return true
+            }
+
+            // 記録の読み込み（ファイル選択）
+            override fun onShowFileChooser(
+                webView: WebView?, filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    type = "application/json"
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                }
+                return try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, FILE_CHOOSER_REQUEST)
+                    true
+                } catch (e: Exception) {
+                    fileChooserCallback = null
+                    false
+                }
             }
 
             override fun onJsAlert(
@@ -86,6 +130,7 @@ class MainActivity : Activity() {
         }
         webView.addJavascriptInterface(LinkBridge(this), "AndroidLink")
         webView.addJavascriptInterface(UpdateBridge(this), "AndroidUpdate")
+        webView.addJavascriptInterface(ShareBridge(this), "AndroidShare")
         // バナー広告（表示切り替えは JS の AndroidAd ブリッジ経由）
         val ad = BannerAd(this, findViewById<FrameLayout>(R.id.adContainer), BANNER_UNIT_ID)
         bannerAd = ad
@@ -112,11 +157,32 @@ class MainActivity : Activity() {
     companion object {
         // AdMob バナー広告ユニット
         private const val BANNER_UNIT_ID = "ca-app-pub-9693378212132122/6050239615"
+        private const val FILE_CHOOSER_REQUEST = 1001
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        // 詳細→一覧→終了の順にJS側で処理し、処理できなければ終了する
+        webView.evaluateJavascript(
+            "(window.__handleBack && window.__handleBack()) ? 'handled' : 'exit'"
+        ) { result ->
+            if (result != "\"handled\"") {
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            val uri = if (resultCode == RESULT_OK) data?.data else null
+            fileChooserCallback?.onReceiveValue(
+                if (uri != null) arrayOf(uri) else null
+            )
+            fileChooserCallback = null
+        }
     }
 
     /**
@@ -141,6 +207,25 @@ class MainActivity : Activity() {
                 "https://play.google.com/store/apps/details?id=" + activity.packageName,
                 showError = false
             )
+        }
+    }
+
+    /** 記録バックアップ（JSON）を共有シートで書き出すブリッジ。 */
+    class ShareBridge(private val activity: MainActivity) {
+        @JavascriptInterface
+        fun shareText(title: String, text: String) {
+            activity.runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    activity.startActivity(Intent.createChooser(intent, title))
+                } catch (e: Exception) {
+                    Toast.makeText(activity, "共有を開けませんでした", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
