@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '1.9';
-const APP_VERSION_CODE = 10;
+const APP_VERSION = '2.0';
+const APP_VERSION_CODE = 11;
 // フィードバックフォーム（他アプリと共通。フォーム側で対象アプリを選ぶ）
 const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
 const HELP_URL = 'https://k3286.github.io/zenkoku-shichifukujin-meguri/help.html';
@@ -135,8 +135,14 @@ function coverageNote() {
 function coursePrefs(course) {
   return Object.keys(PREF_POS).filter((p) => course.area.includes(p));
 }
+// 一部制覇の橙: 薄い橙から、進むほど濃い橙へ（全制覇の金色とは分ける）
+function partialFill(ratio) {
+  const from = [254, 215, 170], to = [251, 146, 60];
+  const rgb = from.map((v, i) => Math.round(v + (to[i] - v) * ratio));
+  return 'rgb(' + rgb.join(',') + ')';
+}
 function renderMap() {
-  const counts = {};       // ピン表示用（札所確認中コースも含む）
+  const counts = {};       // 収録判定用（札所確認中コースも含む）
   const confirmedCounts = {}; // 金色判定用（確認済みだけ）
   const badgeCounts = {};
   for (const c of COURSES) for (const p of coursePrefs(c)) {
@@ -146,32 +152,47 @@ function renderMap() {
       if (hasBadge(c)) badgeCounts[p] = (badgeCounts[p] || 0) + 1;
     }
   }
-  $('#prefPins').innerHTML = Object.entries(PREF_POS).map(([pref, [x, y]]) => {
+  // 都道府県そのものの色で進み具合を見せる（円やピンは使わない）。
+  // 未収録=薄灰、未制覇=通常色、一部制覇=橙（濃いほど多い）、
+  // 県内すべて制覇だけ=濃い金色＋🏅、確認中だけの県=灰色＋？。
+  const shapes = [], marks = [];
+  for (const pref of Object.keys(PREF_POS)) {
     const n = counts[pref] || 0;
     const bn = badgeCounts[pref] || 0;
     const cn = confirmedCounts[pref] || 0;
     const ratio = cn ? bn / cn : 0;
     const complete = cn > 0 && bn === cn;
-    // 収録はあるが札所確認中コースだけの県（福岡県）は、未収録県とも
-    // 制覇できる県とも区別できる「確認中」の見た目にする
+    const partial = bn > 0 && !complete;
     const confirmingOnly = n > 0 && cn === 0;
-    // 県の色: 未制覇=薄赤、一部制覇=制覇割合に応じて濃いオレンジ、全制覇=金色
-    const fill = complete ? 'rgba(245,158,11,.92)'
-      : bn ? 'rgba(245,158,11,' + (0.35 + 0.45 * ratio).toFixed(2) + ')'
-      : '';
-    return '<g class="pref' + (n ? ' has-course' : '') + (bn ? ' has-badge' : '') +
-      (complete ? ' pref-complete' : '') + (confirmingOnly ? ' confirming-only' : '') +
+    const state = complete ? 'complete'
+      : partial ? 'partial'
+      : confirmingOnly ? 'confirming'
+      : n ? 'none' : 'unlisted';
+    const fill = complete ? '#f59e0b'
+      : partial ? partialFill(ratio)
+      : confirmingOnly ? '#d1d5db'
+      : n ? '#fef3c7' : '#e7e5e4';
+    const d = PREF_PATHS[pref] || '';
+    shapes.push('<g class="pref' + (n ? ' has-course' : '') +
+      (partial ? ' pref-partial' : '') + (complete ? ' pref-complete' : '') +
+      (confirmingOnly ? ' confirming-only' : '') +
       (selectedPref === pref ? ' selected' : '') + '" data-pref="' + pref +
-      '" data-ratio="' + ratio.toFixed(2) + '">' +
-      '<circle class="hit" cx="' + x + '" cy="' + y + '" r="135"></circle>' +
-      '<circle cx="' + x + '" cy="' + y + '" r="72"' +
-      (fill ? ' style="fill:' + fill + '"' : '') + '></circle>' +
-      (bn ? '<text x="' + x + '" y="' + (y + 22) + '">🏅</text>'
-          : confirmingOnly ? '<text class="confirming-mark" x="' + x + '" y="' + (y + 24) + '">？</text>'
-          : (n ? '<text x="' + x + '" y="' + (y + 22) + '">📍</text>' : '')) +
-      '<text class="pref-name" x="' + x + '" y="' + (y + 118) + '">' + pref + '</text></g>';
-  }).join('');
-  // タップ位置から一番近い県を選ぶ（当たり判定が重なっても誤選択しない）
+      '" data-state="' + state + '" data-badges="' + bn +
+      '" data-confirmed="' + cn + '" data-ratio="' + ratio.toFixed(2) + '">' +
+      '<path class="pref-shape" d="' + d + '" style="fill:' + fill +
+      ';stroke:' + fill + '"></path>' +
+      (selectedPref === pref
+        ? '<path class="pref-selected-outline" d="' + d + '"></path>' : '') +
+      '</g>');
+    const [x, y] = PREF_MARK_POS[pref] || PREF_POS[pref];
+    const marker = complete ? '🏅' : confirmingOnly ? '？' : '';
+    marks.push('<g class="pref-mark" data-pref="' + pref + '">' +
+      (marker ? '<text' + (confirmingOnly ? ' class="confirming-mark"' : '') +
+        ' x="' + x + '" y="' + (y + 22) + '">' + marker + '</text>' : '') +
+      '<text class="pref-name" x="' + x + '" y="' + (y + 68) + '">' + pref + '</text></g>');
+  }
+  $('#prefShapes').innerHTML = shapes.join('');
+  $('#prefMarks').innerHTML = marks.join('');
   $('#regionLabel').textContent = selectedPref ? selectedPref + 'のコースを表示中' : '全国を表示中';
   const selBadges = selectedPref ? (badgeCounts[selectedPref] || 0) : 0;
   const selConfirmed = selectedPref ? (confirmedCounts[selectedPref] || 0) : 0;
@@ -199,11 +220,21 @@ function zoomMapTo(target) {
 function zoomToPref(pref) {
   $('#japanMap').classList.toggle('zoomed', !!pref);
   if (!pref || !PREF_POS[pref]) { zoomMapTo(MAP_FULL); return; }
-  const [x, y] = PREF_POS[pref];
-  const w = 760, h = 760;
-  const vx = Math.max(0, Math.min(MAP_FULL[2] - w, x - w / 2));
-  const vy = Math.max(0, Math.min(MAP_FULL[3] - h, y - h / 2));
-  zoomMapTo([vx, vy, w, h]);
+  // 県の形の大きさに合わせて、その県が中心に来るよう拡大する
+  const shape = document.querySelector(
+    '#prefShapes .pref[data-pref="' + pref + '"] .pref-shape');
+  let cx, cy, size = 760;
+  if (shape) {
+    const bb = shape.getBBox();
+    cx = bb.x + bb.width / 2;
+    cy = bb.y + bb.height / 2;
+    size = Math.max(560, Math.min(900, Math.max(bb.width, bb.height) * 1.9));
+  } else {
+    [cx, cy] = PREF_MARK_POS[pref] || PREF_POS[pref];
+  }
+  const vx = Math.max(0, Math.min(MAP_FULL[2] - size, cx - size / 2));
+  const vy = Math.max(0, Math.min(MAP_FULL[3] - size, cy - size / 2));
+  zoomMapTo([vx, vy, size, size]);
 }
 function prefCourseCount(pref) {
   return COURSES.filter((c) => coursePrefs(c).includes(pref)).length;
@@ -256,9 +287,10 @@ function courseState(c) {
 }
 // 県を選ぶと、その県と地図上で近い県のコースを表示（位置情報権限は使わない）
 function nearbyPrefList(pref) {
-  const [x, y] = PREF_POS[pref];
+  const pos = (p) => PREF_MARK_POS[p] || PREF_POS[p];
+  const [x, y] = pos(pref);
   return Object.keys(PREF_POS)
-    .map((p) => [p, Math.hypot(PREF_POS[p][0] - x, PREF_POS[p][1] - y)])
+    .map((p) => [p, Math.hypot(pos(p)[0] - x, pos(p)[1] - y)])
     .sort((a, b) => a[1] - b[1]).slice(0, 6).map(([p]) => p);
 }
 function renderContinue() {
@@ -785,12 +817,16 @@ function init() {
   });
   renderRegionBtns();
   $('#japanMap').addEventListener('click', (e) => {
+    // まず県の形そのものへのタップ、県境や海側は一番近い県で拾う
+    const shape = e.target.closest ? e.target.closest('#prefShapes .pref') : null;
+    if (shape) { selectPref(shape.dataset.pref); return; }
     const svg = $('#japanMap');
     const pt = svg.createSVGPoint();
     pt.x = e.clientX; pt.y = e.clientY;
     const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
     let best = '', bestDist = 1e9;
-    for (const [pref, [x, y]] of Object.entries(PREF_POS)) {
+    for (const pref of Object.keys(PREF_POS)) {
+      const [x, y] = PREF_MARK_POS[pref] || PREF_POS[pref];
       const d = Math.hypot(x - loc.x, y - loc.y);
       if (d < bestDist) { bestDist = d; best = pref; }
     }

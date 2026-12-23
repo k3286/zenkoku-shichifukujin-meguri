@@ -66,15 +66,17 @@ button.primary { background:#b45309; color:#fff; }
 #japanMap { width:100%; max-width:440px; display:block; margin:0 auto; background:#e0f2fe; border-radius:16px; }
 #japanMap .land path { fill:#fef3c7; stroke:#92400e; stroke-width:5; }
 #japanMap .land path#borders { fill:none; stroke:#b45309; stroke-width:4; }
-#prefPins .pref { cursor:pointer; }
-#prefPins circle { fill:transparent; stroke:transparent; }
-#prefPins .has-course circle { fill:rgba(220,38,38,.18); stroke:#dc2626; stroke-width:6; }
-/* 札所確認中コースだけの県: 灰色の破線＋「？」で未収録県・通常の県と区別 */
-#prefPins .confirming-only circle { fill:rgba(107,114,128,.16); stroke:#6b7280; stroke-width:6; stroke-dasharray:16 12; }
-#prefPins .confirming-mark { font-size:72px; font-weight:700; fill:#4b5563; }
-#prefPins .confirming-only.selected circle { fill:rgba(107,114,128,.45); stroke:#374151; stroke-width:8; }
-#prefPins .selected circle { fill:rgba(220,38,38,.55); stroke:#7f1d1d; stroke-width:8; }
-#prefPins text { font-size:64px; text-anchor:middle; pointer-events:none; }
+#japanMap .pref-borders path { fill:none; stroke:#b45309; stroke-width:4; pointer-events:none; }
+/* 元地図の番号への引き出し線は使わない */
+#japanMap .pref-borders path[id^="line-"] { display:none; }
+/* 都道府県そのものの色で進み具合を見せる。形の縁は塗りと同じ色で
+   県境の下まで広げ、県境線はその上に引く */
+#prefShapes .pref { cursor:pointer; }
+#prefShapes .pref-shape { stroke-width:9; stroke-linejoin:round; }
+#prefShapes .pref-selected-outline { fill:none; stroke:#7f1d1d; stroke-width:7; stroke-linejoin:round; pointer-events:none; }
+#prefMarks text { font-size:64px; text-anchor:middle; pointer-events:none; }
+/* 札所確認中コースだけの県: 灰色＋「？」で未収録県・通常の県と区別 */
+#prefMarks .confirming-mark { font-size:72px; font-weight:700; fill:#4b5563; }
 .credit { font-size:11px; opacity:.75; text-align:center; padding:4px 8px 0; }
 .map-actions { display:flex; align-items:center; gap:10px; padding:8px; }
 .map-actions button { padding:11px 16px; font-size:15px; font-weight:700; border:none; border-radius:10px; cursor:pointer; }
@@ -104,7 +106,6 @@ button.primary { background:#b45309; color:#fff; }
 #detailBadge { display:flex; align-items:center; gap:12px; background:#fef3c7; color:#431407; border-radius:12px; padding:10px 14px; margin:6px 8px 10px; font-weight:700; font-size:15px; }
 #detailBadge .medal { width:48px; height:48px; flex:none; }
 #detailBadge .medal-inner { width:33px; height:33px; font-size:17px; }
-#prefPins .has-badge circle { fill:rgba(245,158,11,.45); stroke:#d97706; stroke-width:8; }
 #celebrate { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; padding:20px; z-index:11; }
 #celebrate[hidden] { display:none; }
 .celebrate-card { text-align:center; }
@@ -114,14 +115,14 @@ button.primary { background:#b45309; color:#fff; }
 #btnCelebrateClose { background:#e7e5e4; color:#431407; }
 @media (min-width:820px) { #badgeGrid { grid-template-columns:repeat(5,1fr); } }
 
-/* 地図の県の色（制覇状況） */
-#prefPins .pref-complete circle { stroke:#b45309; stroke-width:10; }
+/* 地図の凡例（県の色の意味）。色見本は県の塗りと同じ色 */
 #mapLegend { display:flex; flex-wrap:wrap; gap:6px 14px; justify-content:center; padding:8px 8px 0; font-size:12px; }
-#mapLegend .swatch { display:inline-block; width:14px; height:14px; border-radius:50%; vertical-align:-2px; margin-right:4px; border:2px solid #dc2626; }
-#mapLegend .sw-none { background:rgba(220,38,38,.18); }
-#mapLegend .sw-part { background:rgba(245,158,11,.65); border-color:#d97706; }
-#mapLegend .sw-full { background:rgba(245,158,11,.92); border-color:#b45309; }
-#mapLegend .sw-confirming { background:rgba(107,114,128,.16); border-color:#6b7280; border-style:dashed; }
+#mapLegend .swatch { display:inline-block; width:14px; height:14px; border-radius:4px; vertical-align:-2px; margin-right:4px; border:2px solid #b45309; }
+#mapLegend .sw-none { background:#fef3c7; }
+#mapLegend .sw-part { background:#fdba74; border-color:#fb923c; }
+#mapLegend .sw-full { background:#f59e0b; border-color:#92400e; border-width:3px; }
+#mapLegend .sw-confirming { background:#d1d5db; border-color:#6b7280; }
+#mapLegend .sw-unlisted { background:#e7e5e4; border-color:#a8a29e; }
 
 /* 改善16件: チップ・続きから・近くのコース・トースト・文字サイズ */
 .chips { display:flex; gap:6px; flex-wrap:wrap; padding:4px 0 8px; }
@@ -136,8 +137,11 @@ button.primary { background:#b45309; color:#fff; }
 #btnNearbyClear { background:#fff7ed; color:#7f1d1d; }
 #mapMessage { background:#fef3c7; color:#431407; border-radius:10px; font-weight:700; }
 #japanMap .pref .hit { fill:transparent; stroke:none; pointer-events:none; }
-#japanMap .pref-name { display:none; font-size:44px; font-weight:700; fill:#7f1d1d; text-anchor:middle; paint-order:stroke; stroke:#fff7ed; stroke-width:8; }
+#japanMap .pref-name { display:none; font-size:34px; font-weight:700; fill:#7f1d1d; text-anchor:middle; paint-order:stroke; stroke:#fff7ed; stroke-width:8; }
 #japanMap.zoomed .pref-name { display:block; }
+#japanMap.zoomed #prefMarks text { font-size:42px; }
+#japanMap.zoomed #prefMarks .confirming-mark { font-size:46px; }
+#japanMap.zoomed #prefMarks .pref-name { font-size:34px; }
 #toast { position:fixed; left:12px; right:12px; bottom:76px; z-index:30; display:flex; align-items:center; gap:10px; background:#431407; color:#fff7ed; border-radius:12px; padding:12px 14px; font-size:14px; box-shadow:0 4px 16px rgba(0,0,0,.35); }
 #toast[hidden] { display:none; }
 #toastMsg { flex:1; }
