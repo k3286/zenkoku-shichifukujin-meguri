@@ -4,7 +4,7 @@
 
 - Google Play: https://play.google.com/store/apps/details?id=jp.k3286.shichifukujinmeguri
 - パッケージ名: `jp.k3286.shichifukujinmeguri`
-- 現在のバージョン: 2.5（versionCode 16、リファクタリング＝地図描画・検索・バッジ一覧の効率化とメモリ削減。見た目・機能は2.4と同じ。本番は2.4（versionCode 15、2026-12-24 08:37公開、100%）で、2.5は公開準備中）
+- 現在のバージョン: 2.5（versionCode 16、リファクタリング＝地図描画・検索・バッジ一覧の効率化とメモリ削減。見た目・機能は2.4と同じ。2026-12-25 本番公開済み、100%、日本のみ）
 - 構成: 単一Activity + WebView（既存アプリと同じ方式）。広告用に AdMob 依存AAR/JARを手動組み込み（`tools/prepare_ads.py` でマニフェスト統合）
 - 日本地図はWikimedia Commons「Japan prefectures.svg」（Andreasl01作、CC0）を加工して埋め込み、出典をアプリ内に明記。都道府県タップで絞り込み、県そのものの色で制覇の進み具合を表示
 - 札所の地図リンクはGoogleマップ検索を外部アプリ/ブラウザで開く
@@ -78,6 +78,6 @@ node shichifukujin/test_shichifukujin_refactor25.mjs  # リファクタリング
 
 ## version.json の運用（更新のお知らせ）
 
-- `docs/version.json` は現在 Play で公開されている版を書きます（いまは本番公開中の 2.4 / versionCode 15）。
+- `docs/version.json` は現在 Play で公開されている版を書きます（いまは本番公開中の 2.5 / versionCode 16）。
 - 新版は Play の審査が通って公開されてから、`docs/version.json` をその版に上げます。先に上げると、まだ無い版の「更新あり」が出てしまいます。
 - GitHub Pages は main ブランチの `/docs` を公開元にします。
