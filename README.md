@@ -4,7 +4,7 @@
 
 - Google Play: https://play.google.com/store/apps/details?id=jp.k3286.shichifukujinmeguri
 - パッケージ名: `jp.k3286.shichifukujinmeguri`
-- 現在のバージョン: 2.2（versionCode 13、2026-12-23に本番公開済み）。次版 2.4（versionCode 15）は内部テスト用にビルド済み（地図のドラッグ移動・ピンチズーム、地方ボタンで地方全体を表示、制覇バッジの取り消し、ナビの徒歩／車をコースごとに選択）
+- 現在のバージョン: 2.4（versionCode 15、2026-12-24 08:37に本番公開済み、100%。地図のドラッグ移動・ピンチズーム、地方ボタンで地方全体を表示、制覇バッジの取り消し、ナビの徒歩／車をコースごとに選択）
 - 構成: 単一Activity + WebView（既存アプリと同じ方式）。広告用に AdMob 依存AAR/JARを手動組み込み（`tools/prepare_ads.py` でマニフェスト統合）
 - 日本地図はWikimedia Commons「Japan prefectures.svg」（Andreasl01作、CC0）を加工して埋め込み、出典をアプリ内に明記。都道府県タップで絞り込み、県そのものの色で制覇の進み具合を表示
 - 札所の地図リンクはGoogleマップ検索を外部アプリ/ブラウザで開く
@@ -53,8 +53,8 @@ Gradleは使わず手動ビルド（`~/TOOLS.md` 参照）。
 ./build.sh
 ```
 
-`shichifukujin-meguri-v14.apk`（デバッグ署名）と、Play提出用の
-`shichifukujin-meguri-v14.aab`（upload鍵署名）ができます。
+`shichifukujin-meguri-v15.apk`（デバッグ署名）と、Play提出用の
+`shichifukujin-meguri-v15.aab`（upload鍵署名）ができます。
 配布はPlayトラック（内部テスト等）経由が原則で、ファイルサーバーへは上げません。
 
 ## テスト
