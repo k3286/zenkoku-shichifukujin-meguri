@@ -2,26 +2,26 @@ package jp.k3286.shichifukujinmeguri
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.os.Handler
-import android.os.Looper
-import android.app.AlertDialog
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
-import android.webkit.WebChromeClient
-import android.webkit.WebView
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -157,8 +157,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopLocationUpdates()
         bannerAd?.destroy()
         bannerAd = null
+        webView.destroy()
         super.onDestroy()
     }
 
@@ -254,6 +256,7 @@ class MainActivity : Activity() {
 
     private var locationListener: LocationListener? = null
     private var locationTimeout: Runnable? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun hasLocationPermission(): Boolean =
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -303,7 +306,7 @@ class MainActivity : Activity() {
         val lm = getSystemService(LocationManager::class.java)
         locationListener?.let { lm?.removeUpdates(it) }
         locationListener = null
-        locationTimeout?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        locationTimeout?.let { mainHandler.removeCallbacks(it) }
         locationTimeout = null
     }
 
@@ -358,7 +361,7 @@ class MainActivity : Activity() {
             notifyLocationError("timeout")
         }
         locationTimeout = timeout
-        Handler(Looper.getMainLooper()).postDelayed(timeout, 8000)
+        mainHandler.postDelayed(timeout, 8000)
     }
 
     private fun openExternal(url: String, showError: Boolean) {
